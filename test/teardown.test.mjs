@@ -15,7 +15,7 @@ test('all teardown forms can be registered and execute in registration order', (
   assert.deepEqual(trace, []);
   parent.unsubscribe(); parent.unsubscribe();
   assert.deepEqual(trace, ['function', 'object', 'child']);
-  assert.equal(child.closed(), true);
+  assert.equal(child.closed, true);
 });
 
 test('producer may return void, a function, an unsubscribable or a subscription', () => {
@@ -37,7 +37,7 @@ test('object teardown returned after synchronous complete runs immediately', () 
     return { unsubscribe() { trace.push('cleanup'); } };
   }, { complete: () => trace.push('complete') });
   assert.deepEqual(trace, ['complete', 'cleanup']);
-  assert.equal(sub.closed(), true);
+  assert.equal(sub.closed, true);
   sub.unsubscribe();
   assert.deepEqual(trace, ['complete', 'cleanup']);
 });
@@ -49,8 +49,8 @@ test('subscription returned after synchronous error closes immediately', () => {
   const failure = new Error('source failure');
   const sub = subscribe(s => { s.error(failure); return child; }, { error: e => trace.push(e) });
   assert.deepEqual(trace, [failure, 'cleanup']);
-  assert.equal(sub.closed(), true);
-  assert.equal(child.closed(), true);
+  assert.equal(sub.closed, true);
+  assert.equal(child.closed, true);
 });
 
 test('closed subscription executes newly added object and child finalizers immediately', () => {
@@ -63,7 +63,7 @@ test('closed subscription executes newly added object and child finalizers immed
   sub.add(child);
   sub.add(undefined);
   assert.deepEqual(trace, ['object', 'child']);
-  assert.equal(child.closed(), true);
+  assert.equal(child.closed, true);
 });
 
 test('remove removes only the first matching object registration', () => {

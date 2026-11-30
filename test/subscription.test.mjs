@@ -30,7 +30,7 @@ test('managed child is registered only once per parent', () => {
   parent.add(child); parent.add(child);
   parent.unsubscribe();
   assert.equal(calls(), 1);
-  assert.equal(child.closed(), true);
+  assert.equal(child.closed, true);
 });
 
 test('removing a managed child allows re-adding it in new registration order', () => {
@@ -39,7 +39,7 @@ test('removing a managed child allows re-adding it in new registration order', (
   const child = createSubscription(() => trace.push('child'));
   parent.add(child); parent.add(child);
   parent.remove(child);
-  assert.equal(child.closed(), false);
+  assert.equal(child.closed, false);
   parent.add(() => trace.push('ordinary'));
   parent.add(child);
   parent.unsubscribe();
@@ -54,8 +54,8 @@ test('a child can detach from every parent without cancelling the parents', () =
   const calls = countUnsubscribe(child);
   a.add(child); b.add(child);
   child.unsubscribe();
-  assert.equal(a.closed(), false);
-  assert.equal(b.closed(), false);
+  assert.equal(a.closed, false);
+  assert.equal(b.closed, false);
   a.unsubscribe(); b.unsubscribe();
   assert.equal(calls(), 1);
   assert.deepEqual(trace, ['child', 'a', 'b']);
@@ -68,8 +68,8 @@ test('cancellation by one parent detaches the child from other parents', () => {
   const calls = countUnsubscribe(child);
   a.add(child); b.add(child);
   a.unsubscribe();
-  assert.equal(b.closed(), false);
-  assert.equal(child.closed(), true);
+  assert.equal(b.closed, false);
+  assert.equal(child.closed, true);
   b.unsubscribe();
   assert.equal(calls(), 1);
 });
@@ -80,9 +80,9 @@ test('removing one parent link preserves other parent ownership', () => {
   const child = createSubscription();
   a.add(child); b.add(child);
   a.remove(child); a.unsubscribe();
-  assert.equal(child.closed(), false);
+  assert.equal(child.closed, false);
   b.unsubscribe();
-  assert.equal(child.closed(), true);
+  assert.equal(child.closed, true);
 });
 
 test('self, void, null and closed child are no-ops for active parent', () => {
@@ -103,7 +103,7 @@ test('a closed parent immediately closes a newly added managed child', () => {
   let cleaned = 0;
   const child = createSubscription(() => cleaned++);
   parent.add(child);
-  assert.equal(child.closed(), true);
+  assert.equal(child.closed, true);
   assert.equal(cleaned, 1);
   child.unsubscribe();
   assert.equal(cleaned, 1);
@@ -113,7 +113,7 @@ test('initial teardown runs first and can remove pending finalizers', () => {
   const trace = [];
   const removed = () => trace.push('removed');
   const sub = createSubscription(() => {
-    assert.equal(sub.closed(), true);
+    assert.equal(sub.closed, true);
     trace.push('initial');
     sub.remove(removed);
     sub.add(() => trace.push('late'));
@@ -141,11 +141,11 @@ test('nested and cyclic ownership is finite and each resource is finalized once'
   a.add(b); b.add(c); c.add(a);
   a.unsubscribe();
   assert.deepEqual(trace, ['a', 'b', 'c']);
-  assert.ok([a, b, c].every(sub => sub.closed()));
+  assert.ok([a, b, c].every(sub => sub.closed));
 });
 
 test('EMPTY_SUBSCRIPTION is closed and executes added finalizers immediately', () => {
-  assert.equal(EMPTY_SUBSCRIPTION.closed(), true);
+  assert.equal(EMPTY_SUBSCRIPTION.closed, true);
   let cleaned = 0;
   EMPTY_SUBSCRIPTION.add(() => cleaned++);
   assert.equal(cleaned, 1);
@@ -161,7 +161,7 @@ test('subscriber is the managed child and returning it does not duplicate owners
   });
   parent.unsubscribe();
   assert.equal(calls(), 1);
-  assert.equal(upstream.closed(), true);
+  assert.equal(upstream.closed, true);
 });
 
 test('removing an active subscriber from its parent does not block subsequent signals', () => {
@@ -173,7 +173,7 @@ test('removing an active subscriber from its parent does not block subsequent si
   parent.unsubscribe();
   emitter.next(1); emitter.complete();
   assert.deepEqual(values, [1]);
-  assert.equal(child.closed(), true);
+  assert.equal(child.closed, true);
 });
 
 test('operator ownership cancels synchronous source before additional emissions', () => {
@@ -186,4 +186,32 @@ test('operator ownership cancels synchronous source before additional emissions'
   }, root);
   assert.deepEqual(projected, [1]);
   assert.deepEqual(values, [2]);
+});
+
+test('symbol metadata is not enumerable and copied or inherited records are ordinary finalizers', () => {
+  const parent = createSubscription();
+  const original = createSubscription();
+  const key = Symbol.for('rxjs-fp.internal.subscription-state.v1');
+  assert.equal(Object.getOwnPropertyDescriptor(original, key).enumerable, false);
+  let calls = 0;
+  const copied = Object.create(original);
+  copied.unsubscribe = () => { calls++; };
+  parent.add(copied); parent.add(copied);
+  parent.unsubscribe();
+  assert.equal(calls, 2);
+  assert.equal(original.closed, false);
+  original.unsubscribe();
+});
+
+test('foreign symbol getters are not invoked and ordinary proxy cleanup still works', () => {
+  const parent = createSubscription();
+  const key = Symbol.for('rxjs-fp.internal.subscription-state.v1');
+  let calls = 0;
+  const resource = { get [key]() { assert.fail('metadata getter called'); }, unsubscribe() { calls++; } };
+  const proxy = new Proxy({ unsubscribe() { calls++; } }, {
+    getOwnPropertyDescriptor() { throw new Error('not inspectable'); }
+  });
+  parent.add(resource); parent.add(proxy);
+  parent.unsubscribe();
+  assert.equal(calls, 2);
 });

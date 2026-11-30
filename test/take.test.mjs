@@ -22,7 +22,7 @@ test('nonpositive counts return the shared EMPTY without source connection', () 
     assert.equal(result, EMPTY);
     const { trace, subscription } = record(result);
     assert.deepEqual(trace, [['C']]);
-    assert.equal(subscription.closed(), true);
+    assert.equal(subscription.closed, true);
   }
   assert.equal(connections, 0);
 });
@@ -35,7 +35,7 @@ test('take on empty and shorter finite sources completes normally', () => {
 test('a positive integer completes at the limit and stops cooperative production', () => {
   const work = [];
   const source = s => {
-    for (let i = 0; !s.closed() && i < 10; i++) {
+    for (let i = 0; !s.closed && i < 10; i++) {
       work.push(i);
       s.next(i);
     }
@@ -43,19 +43,19 @@ test('a positive integer completes at the limit and stops cooperative production
   const { trace, subscription } = record(take(3)(source));
   assert.deepEqual(work, [0, 1, 2]);
   assert.deepEqual(trace, [['N', 0], ['N', 1], ['N', 2], ['C']]);
-  assert.equal(subscription.closed(), true);
+  assert.equal(subscription.closed, true);
 });
 
 test('last next and complete precede registered upstream teardown', () => {
   const trace = [];
   let emitter;
   subscribe(take(1)(s => { emitter = s; return () => trace.push('teardown'); }), {
-    next: n => trace.push(['next', n, emitter.closed()]),
-    complete: () => trace.push(['complete', emitter.closed()])
+    next: n => trace.push(['next', n, emitter.closed]),
+    complete: () => trace.push(['complete', emitter.closed])
   });
   emitter.next(42);
   assert.deepEqual(trace, [['next', 42, false], ['complete', false], 'teardown']);
-  assert.equal(emitter.closed(), true);
+  assert.equal(emitter.closed, true);
 });
 
 test('teardown that explicitly cancels downstream cannot erase the final value', () => {
@@ -71,7 +71,7 @@ test('a teardown returned after synchronous limit runs after producer returns', 
   const trace = [];
   subscribe(take(1)(s => {
     s.next(1);
-    trace.push(['producer continued', s.closed()]);
+    trace.push(['producer continued', s.closed]);
     return () => trace.push('late teardown');
   }), { next: n => trace.push(n), complete: () => trace.push('complete') });
   assert.deepEqual(trace, [1, 'complete', ['producer continued', true], 'late teardown']);
@@ -86,13 +86,13 @@ test('source error before the limit is forwarded and cleans up', () => {
   });
   emitter.next(1); emitter.error(failure);
   assert.deepEqual(trace, [1, failure, 'cleanup']);
-  assert.equal(sub.closed(), true);
+  assert.equal(sub.closed, true);
 });
 
 test('never-like source stays active until explicit cancellation without completion', () => {
   let cleaned = 0;
   const { trace, subscription } = record(take(3)(() => () => { cleaned++; }));
-  assert.equal(subscription.closed(), false);
+  assert.equal(subscription.closed, false);
   assert.deepEqual(trace, []);
   subscription.unsubscribe(); subscription.unsubscribe();
   assert.deepEqual(trace, []);
@@ -106,7 +106,7 @@ test('explicit unsubscribe during the accepted next cancels without completion',
   subscribe(take(1)(s => { emitter = s; return () => trace.push('cleanup'); }), destination);
   emitter.next(1);
   assert.deepEqual(trace, [1, 'cleanup']);
-  assert.equal(emitter.closed(), true);
+  assert.equal(emitter.closed, true);
 });
 
 test('recursive emissions count independently; extra emissions do not reach the sink', () => {
@@ -117,7 +117,7 @@ test('recursive emissions count independently; extra emissions do not reach the 
   });
   emitter.next(1);
   assert.deepEqual(trace, [1, 2, 3, 4, 5, 'complete', 'cleanup']);
-  assert.equal(sub.closed(), true);
+  assert.equal(sub.closed, true);
 });
 
 test('7.8.2 reentrant upstream error during last next wins over completion', () => {
@@ -136,7 +136,7 @@ test('a fractional count forwards floor(count) values but waits for source termi
   const { trace, subscription } = record(take(1.5)(s => { emitter = s; }));
   emitter.next(1); emitter.next(2); emitter.next(3);
   assert.deepEqual(trace, [['N', 1]]);
-  assert.equal(subscription.closed(), false);
+  assert.equal(subscription.closed, false);
   emitter.complete();
   assert.deepEqual(trace, [['N', 1], ['C']]);
 });
@@ -146,7 +146,7 @@ test('positive counts below one and NaN suppress all values but remain connected
     let emitter;
     const { trace, subscription } = record(take(count)(s => { emitter = s; }));
     emitter.next(1); emitter.next(2);
-    assert.equal(subscription.closed(), false);
+    assert.equal(subscription.closed, false);
     assert.deepEqual(trace, []);
     emitter.error('source error');
     assert.deepEqual(trace, [['E', 'source error']]);
@@ -166,7 +166,7 @@ test('JavaScript numeric string coercion is preserved at runtime', () => {
 
 test('take counter is per subscription and construction is lazy', () => {
   let connections = 0;
-  const source = s => { connections++; for (const n of [1, 2, 3]) { if (s.closed()) break; s.next(n); } s.complete(); };
+  const source = s => { connections++; for (const n of [1, 2, 3]) { if (s.closed) break; s.next(n); } s.complete(); };
   const result = take(2)(source);
   assert.equal(connections, 0);
   for (let i = 0; i < 2; i++) assert.deepEqual(record(result).trace, [['N', 1], ['N', 2], ['C']]);
@@ -192,7 +192,7 @@ test('of attempts source completion after take closes upstream (stopped notifica
   const previousHook = config.onStoppedNotification;
   const previousDelegate = timeoutProvider.delegate;
   try {
-    config.onStoppedNotification = (notification, subscriber) => stopped.push([notification.kind, subscriber.closed()]);
+    config.onStoppedNotification = (notification, subscriber) => stopped.push([notification.kind, subscriber.closed]);
     timeoutProvider.delegate = { setTimeout: fn => { tasks.push(fn); return tasks.length; }, clearTimeout: () => {} };
     assert.deepEqual(record(take(1)(of(1, 2, 3))).trace, [['N', 1], ['C']]);
     assert.deepEqual(stopped, []);

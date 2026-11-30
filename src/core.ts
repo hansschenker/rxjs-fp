@@ -22,7 +22,7 @@ export type Observer<T> = Readonly<{
 }>;
 
 export type Subscription = Unsubscribable & Readonly<{
-  closed: () => boolean;
+  closed: boolean;
   add: (teardown: TeardownLogic) => void;
   remove: (teardown: Exclude<TeardownLogic, void>) => void;
   reportUnhandledError: ErrorReporter;
@@ -30,7 +30,7 @@ export type Subscription = Unsubscribable & Readonly<{
 
 export type Subscriber<T> = Observer<T> & Subscription & Readonly<{
   /** @deprecated Internal lifecycle state retained from RxJS 7.8.2. */
-  isStopped: () => boolean;
+  isStopped: boolean;
 }>;
 export type Observable<T> = (subscriber: Subscriber<T>) => TeardownLogic;
 export type Operator<A, B> = UnaryFunction<Observable<A>, Observable<B>>;
@@ -77,31 +77,55 @@ const execFinalizer = (teardown: Exclude<TeardownLogic, void>): void => {
 };
 
 type Finalizer = Exclude<TeardownLogic, void>;
+// A versioned symbol replaces both weak registries. The private owner/brand check
+// keeps inherited, copied and unrelated metadata from changing ownership semantics.
+const subscriptionKey = Symbol.for('rxjs-fp.internal.subscription-state.v1');
+const brand = {};
 type SubscriptionState = {
-  isClosed: () => boolean;
-  parents: Set<Subscription>;
+  brand: typeof brand;
+  owner: Subscription | undefined;
+  closed: boolean;
+  stopped: boolean;
+  subscriber: boolean;
+  parents: Subscription | Subscription[] | null;
+};
+type ManagedSubscription = Subscription & { [subscriptionKey]: SubscriptionState };
+
+const managedState = (value: unknown): SubscriptionState | undefined => {
+  if (!value || typeof value !== 'object') return undefined;
+  try {
+    // Inspect an own data field; do not execute an arbitrary symbol getter.
+    const state = Object.getOwnPropertyDescriptor(value, subscriptionKey)?.value as SubscriptionState | undefined;
+    return state?.brand === brand && state.owner === value ? state : undefined;
+  } catch {
+    // Exotic unsubscribable proxies remain ordinary finalizers.
+    return undefined;
+  }
 };
 
-// Only subscriptions created by this library participate in managed parentage.
-const managedSubscriptions = new WeakMap<Unsubscribable, SubscriptionState>();
-const managedState = (finalizer: Finalizer): SubscriptionState | undefined =>
-  typeof finalizer === 'function' ? undefined : managedSubscriptions.get(finalizer);
+/** Internal identity predicates used by the compatibility facade. */
+export const isManagedSubscription = (value: unknown): value is Subscription => managedState(value) !== undefined;
+export const isManagedSubscriber = (value: unknown): value is Subscriber<never> => managedState(value)?.subscriber === true;
 
 /** Create a managed subscription with optional initial teardown. */
 const createManagedSubscription = (
   initialTeardown: (() => void) | undefined,
   reportUnhandledError: ErrorReporter
-): Subscription => {
-  let closed = false;
+): ManagedSubscription => {
+  const state: SubscriptionState = {
+    brand, owner: undefined, closed: false, stopped: false, subscriber: false, parents: null
+  };
   let finalizers: Finalizer[] | null = null;
-  const parents = new Set<Subscription>();
   const unsubscribe = (): void => {
-    if (closed) return;
-    closed = true;
+    if (state.closed) return;
+    state.closed = true;
 
-    const previousParents = [...parents];
-    parents.clear();
-    for (const parent of previousParents) parent.remove(subscription);
+    // No parent collection for a root; one direct link for the common child case.
+    const previousParents = state.parents;
+    state.parents = null;
+    if (Array.isArray(previousParents)) {
+      for (const parent of previousParents) parent.remove(subscription);
+    } else previousParents?.remove(subscription);
 
     let errors: unknown[] | undefined;
     if (typeof initialTeardown === 'function') {
@@ -127,26 +151,38 @@ const createManagedSubscription = (
   };
   const add = (teardown: TeardownLogic): void => {
     if (!teardown || teardown === subscription) return;
-    if (closed) {
+    if (state.closed) {
       execFinalizer(teardown);
       return;
     }
     const child = managedState(teardown);
     if (child) {
-      if (child.isClosed() || child.parents.has(subscription)) return;
-      child.parents.add(subscription);
+      const parents = child.parents;
+      if (child.closed || parents === subscription || (Array.isArray(parents) && parents.includes(subscription))) return;
+      if (Array.isArray(parents)) parents.push(subscription);
+      else child.parents = parents ? [parents, subscription] : subscription;
     }
     (finalizers ??= []).push(teardown);
   };
   const remove = (teardown: Finalizer): void => {
     const index = finalizers?.indexOf(teardown) ?? -1;
     if (index >= 0) finalizers?.splice(index, 1);
-    managedState(teardown)?.parents.delete(subscription);
+    const child = managedState(teardown);
+    if (child) {
+      const parents = child.parents;
+      if (parents === subscription) child.parents = null;
+      else if (Array.isArray(parents)) {
+        const position = parents.indexOf(subscription);
+        if (position >= 0) parents.splice(position, 1);
+        if (parents.length <= 1) child.parents = parents[0] ?? null;
+      }
+    }
   };
-  const subscription: Subscription = {
-    closed: () => closed, unsubscribe, add, remove, reportUnhandledError
-  };
-  managedSubscriptions.set(subscription, { isClosed: () => closed, parents });
+  const subscription = {
+    get closed() { return state.closed; }, unsubscribe, add, remove, reportUnhandledError
+  } as ManagedSubscription;
+  Object.defineProperty(subscription, subscriptionKey, { value: state });
+  state.owner = subscription;
   return subscription;
 };
 
@@ -159,7 +195,6 @@ export const createSubscription = (
 export const EMPTY_SUBSCRIPTION = createSubscription();
 EMPTY_SUBSCRIPTION.unsubscribe();
 
-const managedSubscribers = new WeakSet<object>();
 const resolveReporter = (parent?: Subscription, handler?: ErrorReporter): ErrorReporter =>
   handler ? scheduleReporter(handler) : parent?.reportUnhandledError ?? defaultErrorReporter;
 
@@ -171,46 +206,45 @@ const createProtocolSubscriber = <T>(
   onFinalize?: () => void
 ): Subscriber<T> => {
   const subscription = createManagedSubscription(undefined, report);
-  const isPhysicallyClosed = subscription.closed;
+  const state = subscription[subscriptionKey];
+  state.subscriber = true;
   const dispose = subscription.unsubscribe;
   let destination: Observer<T> | undefined = observer;
-  let stopped = false;
   // Stopping signal delivery and closing owned resources are distinct transitions.
-  const isStopped = () => stopped;
   const unsubscribe = (): void => {
-    if (isPhysicallyClosed()) return;
-    stopped = true;
+    if (state.closed) return;
+    state.stopped = true;
     dispose();
     destination = undefined;
     // 7.8.2 runs operator finalization only after successful base unsubscription.
     onFinalize?.();
   };
   const terminate = (signal: () => void): void => {
-    stopped = true;
+    state.stopped = true;
     try { signal(); }
     finally { subscriber.unsubscribe(); }
   };
   // Preserve the managed record's identity; install all handlers before linking.
-  const subscriber: Subscriber<T> = Object.assign(subscription, {
-    isStopped, unsubscribe,
+  const subscriber = Object.assign(subscription, {
+    unsubscribe,
     next: (value: T) => {
-      if (isStopped()) {
+      if (state.stopped) {
         const notification = { kind: 'N' as const, value, error: undefined };
         handleStoppedNotification(notification, subscriber);
       } else destination?.next(value);
     },
     error: (error: unknown) => {
-      if (isStopped()) {
+      if (state.stopped) {
         const notification = { kind: 'E' as const, value: undefined, error };
         handleStoppedNotification(notification, subscriber);
       } else terminate(() => destination?.error(error));
     },
     complete: () => {
-      if (isStopped()) handleStoppedNotification(completeNotification, subscriber);
+      if (state.stopped) handleStoppedNotification(completeNotification, subscriber);
       else terminate(() => destination?.complete());
     }
-  });
-  managedSubscribers.add(subscriber);
+  }) as Subscriber<T>;
+  Object.defineProperty(subscriber, 'isStopped', { get: () => state.stopped, enumerable: true });
   parent?.add(subscriber);
   return subscriber;
 };
@@ -317,7 +351,7 @@ export function subscribe<T>(
     const observer = objectObserver ? observerOrNext : {};
     const handler = completeOrReporter ?? undefined;
     // A prepared subscriber is already a protocol boundary; do not wrap it as a consumer.
-    const subscriber = !parent && !handler && managedSubscribers.has(observer)
+    const subscriber = !parent && !handler && isManagedSubscriber(observer)
       ? observer as Subscriber<T>
       : createSafeSubscriber(observer, parent, handler, objectObserver);
     return connect(source, subscriber);
@@ -336,7 +370,7 @@ export const EMPTY: Observable<never> = subscriber => subscriber.complete();
 // Small reference functions demonstrate the M01 execution contract.
 export const of = <T>(...values: T[]): Observable<T> => subscriber => {
   for (const value of values) {
-    if (subscriber.closed()) break;
+    if (subscriber.closed) break;
     subscriber.next(value);
   }
   subscriber.complete();
