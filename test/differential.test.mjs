@@ -2,6 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { fpAdapter } from './fp-adapter.mjs';
+import { compatAdapter } from './compat-adapter.mjs';
+import * as compat from 'rxjs-fp/compat-7.8.2';
+import { compatibilityCases } from './compatibility-cases.mjs';
 import { scenarios, runScenario } from './differential-cases.mjs';
 
 const require = createRequire(import.meta.url);
@@ -28,9 +31,18 @@ const reference = {
   toPromise: (source, ...args) => source.toPromise(...args)
 };
 
-for (const item of scenarios) test(`7.8.2 differential: ${item.name}`, async () => {
-  const expected = await runScenario(reference, item);
-  const actual = await runScenario(fpAdapter, item);
-  assert.deepEqual(actual, expected, 'RxJS FP trace differs from RxJS 7.8.2');
-  assert.deepEqual(expected, item.expected, 'scenario reference trace differs from its documented expectation');
+for (const item of scenarios) {
+  for (const [name, adapter] of [['FP', fpAdapter], ['compat', compatAdapter]]) {
+    test(`7.8.2 differential (${name}): ${item.name}`, async () => {
+      const expected = await runScenario(reference, item);
+      const actual = await runScenario(adapter, item);
+      assert.deepEqual(actual, expected, `${name} trace differs from RxJS 7.8.2`);
+      assert.deepEqual(expected, item.expected, 'scenario reference trace differs from its documented expectation');
+    });
+  }
+}
+for (const item of compatibilityCases) test(`7.8.2 compatibility API: ${item.name}`, async () => {
+  const expected = await item.run(rx);
+  assert.deepEqual(await item.run(compat), expected);
+  assert.deepEqual(expected, item.expected);
 });

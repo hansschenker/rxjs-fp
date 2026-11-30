@@ -183,3 +183,30 @@ void [closedFlag, stoppedFlag];
 numeric.closed = false;
 // @ts-expect-error: the old callable accessor was deliberately removed.
 numeric.closed();
+
+// M02.1: pure command algebra and compatibility package type boundary.
+import { mapStep, takeStep, createInterpreter, nextNotification } from '../src/index.js';
+import type { OperatorCommand, Notification, Step, OperatorEvent } from '../src/index.js';
+import * as compat from '../src/compat-7.8.2.js';
+const mapPolicy: Step<number, OperatorEvent<number>, OperatorCommand<number, string>> = mapStep;
+const takePolicy = takeStep(2);
+const notification: Notification<number> = nextNotification(1);
+const interpreted = createInterpreter(0, mapPolicy, {
+  project: (n, i) => String(n+i), next: s => s.toUpperCase(), error: e => { void e; }, complete: () => {}
+});
+interpreted.dispatch(notification);
+void takePolicy;
+const compatibleSource = new compat.Observable<number>(s => { while (!s.closed) { s.next(1); s.complete(); } });
+const compatibleResult: compat.Observable<string> = compatibleSource.pipe(compat.map(n => n.toFixed()), compat.take(1));
+compatibleResult.subscribe(s => s.toUpperCase());
+const fpResult: Observable<string> = compat.toFP(compatibleResult);
+const rawSubscriber = new compat.Subscriber<number>({ next: n=>n.toFixed(), error:()=>{}, complete:()=>{} });
+const compatibleSubscription: compat.Subscription = rawSubscriber;
+const legacyMap: Operator<number, number> = map(function(this:{base:number}, n:number){return this.base+n;},{base:1});
+void [fpResult,compatibleSubscription,legacyMap];
+// @ts-expect-error: compatibility pipe cannot accept mismatched operator input.
+compatibleSource.pipe(compat.map((s:string)=>s.length));
+// @ts-expect-error: a compatibility object is not a callable FP Observable.
+subscribe(compatibleResult, s=>s);
+// @ts-expect-error: pure policy input is number, not string.
+interpreted.dispatch(nextNotification('wrong'));

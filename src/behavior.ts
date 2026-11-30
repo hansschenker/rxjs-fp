@@ -1,5 +1,4 @@
 import type { Notification } from './notification.js';
-import { COMPLETE_NOTIFICATION } from './notification.js';
 
 /** A state transition and its ordered action policy, without runtime effects. */
 export type Transition<S, C> = readonly [state: S, commands: readonly C[]];
@@ -11,10 +10,10 @@ export type OperatorCommand<I, O> =
   | { readonly kind: 'continue'; readonly event: OperatorEvent<I> };
 export type OperatorStep<S, I, O> = Step<S, OperatorEvent<I>, OperatorCommand<I, O>>;
 
-const noCommands: readonly never[] = [];
-const completeCommands = [COMPLETE_NOTIFICATION] as const;
-const afterNext = { kind: 'afterNext' } as const;
-const checkLimit = { kind: 'continue', event: afterNext } as const;
+const noCommands: readonly never[] = Object.freeze([]);
+const completeCommands = Object.freeze([Object.freeze({ kind: 'C' as const })]);
+const afterNext = Object.freeze({ kind: 'afterNext' as const });
+const checkLimit = Object.freeze({ kind: 'continue' as const, event: afterNext });
 
 /** Map decides which projection to request; it never executes the user function. */
 export const mapStep = <T, R>(index: number, event: OperatorEvent<T>): Transition<number, OperatorCommand<T, R>> => {

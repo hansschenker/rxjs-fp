@@ -19,7 +19,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.tests.json",
     "test": "npm run test:unit && node --test test/differential.test.mjs",
-    "test:unit": "npm run build && npm run typecheck && node --test test/core.test.mjs test/teardown.test.mjs test/subscription.test.mjs test/unsubscription-error.test.mjs test/error-boundaries.test.mjs test/config.test.mjs test/take.test.mjs test/subscriber-lifecycle.test.mjs test/core-traces.test.mjs",
+    "test:unit": "npm run build && npm run typecheck && node --test test/core.test.mjs test/teardown.test.mjs test/subscription.test.mjs test/unsubscription-error.test.mjs test/error-boundaries.test.mjs test/config.test.mjs test/take.test.mjs test/subscriber-lifecycle.test.mjs test/core-traces.test.mjs test/behavior.test.mjs test/compatibility.test.mjs",
     "test:differential": "npm run build && node --test test/differential.test.mjs",
     "example:core": "npm run build && node examples/m02-core.mjs",
     "benchmark:subscription": "npm run build && node --expose-gc benchmarks/subscription.mjs"
