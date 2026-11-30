@@ -1,0 +1,49 @@
+# Compatibility policy — RxJS 7.8.2
+
+## Fixed reference
+
+The specification for this project is the exact RxJS **7.8.2** release:
+- [Tagged source](https://github.com/ReactiveX/rxjs/tree/7.8.2)
+- [Tagged tests](https://github.com/ReactiveX/rxjs/tree/7.8.2/spec)
+- [Tagged public exports](https://github.com/ReactiveX/rxjs/blob/7.8.2/src/index.ts)
+- [Tagged pipe implementation](https://github.com/ReactiveX/rxjs/blob/7.8.2/src/internal/util/pipe.ts)
+
+The tagged implementation, public API/types and tests are the reference, not the RxJS master branch or future plans.
+
+## Non-negotiable requirements
+
+- Use TypeScript with strict typing and functions, closures and structural types. No JavaScript class declarations or inheritance-based implementation.
+- Retain the functionality of every feature exported in 7.8.2, including deprecated operators, aliases, overloads, configuration flags, schedulers, static factories, and promise conversion.
+- Preserve 7.8.2 names and observable behavior: delivery order, completion, errors, synchronous and asynchronous cancellation, reentrancy, teardown, scheduling and sharing.
+- Preserve existing 7.8.2 interoperability (including its ObservableInput categories and observable interop protocol). Do not introduce RxJS 8/9-only interoperability, native Observable proposals, or other future-version features as requirements.
+- No runtime dependency on RxJS. For differential tests, RxJS may be installed as an exact 7.8.2 dev-only oracle.
+- The primary API remains function-first and callable. Class-bound entry points (including lift, Observable.create, Subscriber.create, constructor/static methods, instance methods) require explicit functional equivalents or class-free adapters. Do not silently discard their functionality. Exact class identity, subclassing and nominal constructor compatibility cannot be assumed from structural functional equivalents; track any syntactic/API differences separately.
+- Deprecation annotations may be retained, but must never be used as a reason to remove a 7.8.2 feature.
+
+## M01 compatibility backlog
+
+M01 is a working functional kernel, not yet proven 7.8.2-equivalent. The following known divergences must be resolved or explicitly recorded as representation-only adaptations:
+
+| Area | M01 prototype | 7.8.2 requirement |
+| --- | --- | --- |
+| take count | Rejects negative, fractional, NaN and infinite counts | Match tagged take implementation, including nonpositive counts completing without subscribing; test unusual counts and reentrancy |
+| take reentrancy | Unsubscribes upstream before final delivery | Preserve tagged behavior and ordering, including teardown timing |
+| Subscription | Function-valued closed, detachable add, function-only teardown | Preserve closed state, add/remove, initial teardown, unsubscribe objects, parent-child management, EMPTY and aggregated UnsubscriptionError behavior; functional helpers may remain internal |
+| Subscriber | Logical closure conflates stopped/closed; custom reporting | Preserve isStopped vs closed timing, stopped notification hooks, legacy error/context options and error reporting timing |
+| Observable | Callable producer; standalone subscribe | Preserve callback overloads, create, lift functionality, pipe, forEach and toPromise; document functional equivalents and adapters |
+| of | Basic synchronous values | Preserve deprecated scheduler arguments and tagged overloads |
+| Verification | Local contract tests | Add differential tests against exact RxJS 7.8.2; port relevant tagged tests |
+
+## M02 — Typed composition
+
+Only one composition primitive is needed: **pipe(...functions)**, following the RxJS 7.8.2 standalone, left-to-right, data-last API.
+
+- No new flow() or compose() public APIs.
+- Support zero functions (generic identity), one function and heterogeneous unary function chains; pipe is general-purpose, not restricted to Observable operators.
+- Preserve laziness of composed Observable operators and the original pipe execution order.
+- Use TypeScript variadic tuple types where they preserve or improve type checking without breaking 7.8.2 call patterns. Preserve contextual inference and generic identity behavior; retain typed overloads where needed. The exact 7.8.2 implementation uses overloads through nine functions and a variadic runtime implementation, with an unknown result for the longer-chain fallback.
+- Treat stronger typing of longer chains as a separately tested type-level improvement, not a change in runtime semantics.
+- Verify valid heterogeneous chains, invalid adjacent types, zero/one function, generic operators, and long chains; compare with the exact reference release.
+- The prototype composeOperators helper is provisional and should be replaced by pipe in M02, not promoted to an additional public composition primitive.
+
+M02 remains planned, not implemented.

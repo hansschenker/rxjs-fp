@@ -1,5 +1,7 @@
 # M01 — Functional Observable Core
 
+> Compatibility status: completed prototype, not yet 7.8.2-conformant. The [fixed compatibility policy](compatibility-7.8.2.md) supersedes any earlier decision to exclude deprecated features or introduce incompatible behavior.
+
 ## Intuition
 
 An Observable is a description of a dataflow. An operator rewires that description; a subscription executes it. Values and terminal signals travel downstream, cancellation travels upstream. Time belongs to the producer and, in later milestones, schedulers. A function can emit synchronously or asynchronously; no scheduler is implied by the Observable type.
@@ -32,7 +34,7 @@ Producer and projection exceptions are error signals while the connection is act
 
 ## Reference functions
 
-of is cold and synchronous. map projects each value with a per-subscription index. take closes its upstream connection before delivering the final accepted value so reentrant producers cannot cause extra upstream projections. take(0) never connects; invalid counts throw at construction (only nonnegative safe integers are accepted). That validation is an intentional difference from the RxJS API. Binary composeOperators verifies adjacent operator types.
+of is cold and synchronous. map projects each value with a per-subscription index. take closes its upstream connection before delivering the final accepted value so reentrant producers cannot cause extra upstream projections. take(0) never connects; invalid counts throw at construction (only nonnegative safe integers are accepted). That prototype validation differs from RxJS 7.8.2 and is now an open compatibility defect, not a permanent design decision. Binary composeOperators verifies adjacent operator types.
 
 ```ts
 const program = composeOperators(
@@ -49,9 +51,9 @@ M01 uses strict TypeScript 5.8.3 and Node.js 22's built-in test runner. Run npm 
 
 ## Decisions and limitations
 
-- Functional API rather than compatibility with Observable.prototype, lift, or new Observable.
+- Functional API architecture; preserve 7.8.2 feature semantics through documented class-free equivalents or adapters.
 - Private mutable closure state is necessary for resource management; public composition remains functional.
 - Native JS collections and errors are used; no class declarations, inheritance or runtime dependencies.
 - No package publication, automated CI, scheduler abstraction, subjects, full source interoperability, full variadic composition, or exhaustive RxJS parity yet.
 - The parent link is designed for cooperative cancellation; deep subscription chains and higher-order operators need further stress tests.
-- M02 expands typed composition; subsequent milestones broaden source, operator, concurrency and sharing policies.
+- M02 implements the single typed variadic pipe() primitive; flow() and compose() are not separate public APIs. Subsequent milestones broaden source, operator, concurrency and sharing policies.

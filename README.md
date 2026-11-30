@@ -4,7 +4,9 @@
 
 A class-free reconstruction of RxJS in strongly typed TypeScript, developed by Hans Schenker with the help of **OpenAI ChatGPT (GPT-6.2)** as AI co-developer.
 
-**M01 — Core** establishes a callable Observable, structural Observer, lifecycle-aware Subscriber, and closure-based Subscription. No class declarations, inheritance, lift mechanism, or runtime RxJS dependency.
+**Fixed compatibility target:** RxJS 7.8.2, including deprecated features and existing interoperability. No RxJS 8/9-only features. See the [compatibility policy and M01 backlog](docs/compatibility-7.8.2.md).
+
+**M01 — Core** establishes a callable Observable, structural Observer, lifecycle-aware Subscriber, and closure-based Subscription. No class declarations, inheritance, or runtime RxJS dependency. The core does not require lift internally; 7.8.2 lift functionality remains a compatibility requirement.
 
 ```ts
 type Observable<T> = (subscriber: Subscriber<T>) => Teardown;
@@ -45,8 +47,8 @@ See [M01 specification](docs/M01-core.md) and [contributors](CONTRIBUTORS.md).
 
 ## Roadmap
 
-- [x] M01 — Core
-- [ ] M02 — Typed composition
+- [x] M01 — Core prototype (7.8.2 parity backlog open)
+- [ ] M02 — Typed variadic pipe() (no flow() or compose())
 - [ ] M03 — Sources
 - [ ] M04 — Value algebra
 - [ ] M05 — Lifetime
@@ -56,4 +58,4 @@ See [M01 specification](docs/M01-core.md) and [contributors](CONTRIBUTORS.md).
 - [ ] M09 — Sharing
 - [ ] M10 — Extended verification and compatibility
 
-This is a new functional API, not a drop-in replacement for RxJS. The core uses private mutable closure state for resource ownership and lifecycle enforcement. No state is shared implicitly by the reference cold sources.
+This is a functional reconstruction targeting 7.8.2 behavioral and feature parity. The current prototype is not yet a drop-in replacement; class-bound APIs require documented functional equivalents. The core uses private mutable closure state for resource ownership and lifecycle enforcement. No state is shared implicitly by the reference cold sources.
