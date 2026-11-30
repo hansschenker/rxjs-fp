@@ -1,5 +1,5 @@
 import { config } from './config.js';
-import { createSubscriber, subscribe } from './core.js';
+import { createSubscriber, subscribe, subscribeWithSubscriber } from './core.js';
 import type { Observable } from './core.js';
 
 const getPromiseCtor = (explicit?: PromiseConstructorLike): PromiseConstructorLike =>
@@ -17,7 +17,7 @@ export const forEach = <T>(source: Observable<T>, next: (value: T) => void, prom
       error: reject,
       complete: () => resolve()
     });
-    subscribe(source, subscriber);
+    subscribeWithSubscriber(source, subscriber);
   }) as Promise<void>;
 };
 

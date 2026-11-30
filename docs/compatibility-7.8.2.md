@@ -21,6 +21,10 @@ The tagged implementation, public API/types and tests are the reference, not the
 - Deprecation annotations may be retained, but must never be used as a reason to remove a 7.8.2 feature.
 - Functional clarity, strict types, composition and semantic fidelity take priority over throughput. Benchmark measurements are advisory; performance is not a primary acceptance criterion and may not justify weakening the behavioral contract.
 
+## Public API coverage
+
+See the [reference export inventory](api-coverage-7.8.2.md) for implemented subsets, unimplemented entries, deprecated aliases and subpath coverage. Passing tests do not establish full API parity.
+
 ## M01 compatibility backlog
 
 M01 is a working functional kernel; M02.1 tests both the FP API and compatibility facade against the exact RxJS 7.8.2 package. Full API and universal behavior equivalence are not claimed. The following known divergences must be resolved or explicitly recorded as representation-only adaptations:
@@ -33,7 +37,7 @@ M01 is a working functional kernel; M02.1 tests both the FP API and compatibilit
 | Subscriber | Consumer and operator error boundaries separated; global config, timeout provider, stopped notification hooks and deprecated flags implemented; independent read-only isStopped and closed boolean getters | Verify functional lifecycle representation, integrate legacy error contexts into future Subject operations and verify full parity |
 | Observable | Callable producer; standalone subscribe with deprecated positional overloads; functional forEach and toPromise with configured/explicit Promise constructors | M02.1 adds constructor/static create, instance pipe/subscribe/forEach/toPromise and Subscription/Subscriber constructor facades; preserve lift and remaining structural interoperability as future work |
 | of | Basic synchronous values | Preserve deprecated scheduler arguments and tagged overloads |
-| Verification | 182 regression/trace tests and 89 installed-reference comparisons pass in the [M02.1 test steps](https://github.com/hansschenker/rxjs-fp/actions/runs/46421857225) | Extend differential coverage and port further tagged tests as new APIs are implemented |
+| Verification | 187 regression/trace tests, 89 fixed differential comparisons and 3 generated property tests (1,200 generated comparisons) pass in [M02.2 CI](https://github.com/hansschenker/rxjs-fp/actions/runs/46426411654) | Extend differential coverage and port further tagged tests as new APIs are implemented |
 
 ## M01.1 submilestones
 
@@ -63,3 +67,7 @@ M02 implementation: standalone pipe, identity and UnaryFunction; typed overloads
 ## M02.1 — Functional core hardening
 
 See [M02.1](M02.1-core-hardening.md). Boolean lifecycle properties replace callable accessors, and the compatibility subpath delegates to the same functional core. The pure notification/transition/command layer is exercised by map and take. Future operators extend this algebra; they do not introduce competing execution engines.
+
+## M02.2 — Functional boundaries
+
+Functional policy purity and runtime class-free construction are distinct constraints. Weak identity registries are private to runtime ownership and facade conversion; no symbol metadata is exposed on public handles. New code may use explicit prepared-subscriber, parent and options entry points. Legacy overload dispatch is retained as a compatibility boundary. The [M02.2 decision record](M02.2-functional-boundaries.md) includes deferred scheduler, scope, command algebra and typing decisions.

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createSubscription, EMPTY_SUBSCRIPTION, subscribe, map, of } from '../dist/index.js';
+import { createSubscription, createSubscriber, EMPTY_SUBSCRIPTION, subscribe, subscribeWithOptions, subscribeWithParent, subscribeWithSubscriber, map, of } from '../dist/index.js';
 
 // Instrument calls, not just cleanup, to detect duplicate ownership links.
 const countUnsubscribe = subscription => {
@@ -188,11 +188,13 @@ test('operator ownership cancels synchronous source before additional emissions'
   assert.deepEqual(values, [2]);
 });
 
-test('symbol metadata is not enumerable and copied or inherited records are ordinary finalizers', () => {
+test('runtime ownership metadata is not reflectable and copied or inherited records are ordinary finalizers', () => {
   const parent = createSubscription();
   const original = createSubscription();
   const key = Symbol.for('rxjs-fp.internal.subscription-state.v1');
-  assert.equal(Object.getOwnPropertyDescriptor(original, key).enumerable, false);
+  assert.equal(Object.getOwnPropertyDescriptor(original, key), undefined);
+  assert.deepEqual(Object.getOwnPropertySymbols(original), []);
+  assert.deepEqual(Object.getOwnPropertySymbols(createSubscriber({})), []);
   let calls = 0;
   const copied = Object.create(original);
   copied.unsubscribe = () => { calls++; };
@@ -203,15 +205,45 @@ test('symbol metadata is not enumerable and copied or inherited records are ordi
   original.unsubscribe();
 });
 
-test('foreign symbol getters are not invoked and ordinary proxy cleanup still works', () => {
+test('foreign symbol getters and proxy reflection traps are not invoked by identity lookup', () => {
   const parent = createSubscription();
   const key = Symbol.for('rxjs-fp.internal.subscription-state.v1');
   let calls = 0;
   const resource = { get [key]() { assert.fail('metadata getter called'); }, unsubscribe() { calls++; } };
+  let reflections = 0;
   const proxy = new Proxy({ unsubscribe() { calls++; } }, {
-    getOwnPropertyDescriptor() { throw new Error('not inspectable'); }
+    getOwnPropertyDescriptor() { reflections++; throw new Error('not inspectable'); }
   });
   parent.add(resource); parent.add(proxy);
   parent.unsubscribe();
   assert.equal(calls, 2);
+  assert.equal(reflections, 0);
+});
+
+test('explicit prepared connection preserves subscriber identity without overload sniffing', () => {
+  const seen = [];
+  const sink = createSubscriber({ next: n => seen.push(n) });
+  assert.equal(subscribeWithSubscriber(s => { assert.equal(s, sink); s.next(1); s.complete(); }, sink), sink);
+  assert.deepEqual(seen, [1]);
+  assert.equal(sink.closed, true);
+});
+
+test('explicit parent/options paths own a new subscription before source execution', () => {
+  const parent = createSubscription();
+  const trace = [];
+  const child = subscribeWithParent(s => {
+    trace.push(s.closed);
+    parent.unsubscribe();
+    trace.push(s.closed);
+    return () => trace.push('cleanup');
+  }, {}, parent);
+  assert.equal(child.closed, true);
+  assert.deepEqual(trace, [false, true, 'cleanup']);
+
+  const p = createSubscription(); p.unsubscribe();
+  const closed = subscribeWithOptions(s => {
+    assert.equal(s.closed, true); return () => trace.push('late cleanup');
+  }, undefined, { parent: p });
+  assert.equal(closed.closed, true);
+  assert.equal(trace.at(-1), 'late cleanup');
 });

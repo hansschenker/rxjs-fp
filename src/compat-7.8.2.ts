@@ -3,6 +3,7 @@
  * This facade delegates execution to the FP implementation; it is not a second engine.
  */
 import * as core from './core.js';
+import { createIdentityRegistry } from './internal/identity-registry.js';
 import type { Observable as Producer, Observer, ErrorReporter, TeardownLogic } from './core.js';
 import { pipe, identity } from './pipe.js';
 import type { UnaryFunction } from './pipe.js';
@@ -41,7 +42,10 @@ type SubscribeMethod<T> = {
   /** @deprecated Positional callbacks from 7.8.2. */
   (next?: Next<T> | null, error?: ErrorReporter | null, complete?: (() => void) | null): Subscription;
 };
-const producerKey = Symbol('rxjs-fp.compat-7.8.2.producer');
+// A type-only brand distinguishes the facade from an arbitrary structural observer.
+// No corresponding property is installed at runtime.
+declare const producerKey: unique symbol;
+const producers = createIdentityRegistry<Producer<never>>();
 export type Observable<T> = {
   readonly [producerKey]: Producer<T>;
   readonly subscribe: SubscribeMethod<T>;
@@ -66,7 +70,6 @@ function ObservableImpl<T>(producer?: Producer<T>): Observable<T> {
 const compose = pipe as (...functions: Unary[]) => Unary;
 const wrapRaw = <T>(source: Producer<T>): Observable<T> => {
   const observable = {
-    [producerKey]: source,
     subscribe: (
       observerOrNext?: Partial<Observer<T>> | Next<T> | null,
       error?: ErrorReporter | null, complete?: (() => void) | null
@@ -76,8 +79,9 @@ const wrapRaw = <T>(source: Producer<T>): Observable<T> => {
     pipe: (...functions: Unary[]) => compose(...functions)(observable as never),
     forEach: (next: Next<T>, promiseCtor?: PromiseConstructorLike) => forEach(source, next, promiseCtor),
     toPromise: (promiseCtor?: PromiseConstructorLike) => toPromise(source, promiseCtor)
-  } as Observable<T>;
-  Object.defineProperty(observable, producerKey, { enumerable: false });
+  } as unknown as Observable<T>;
+  // This existential erasure is private and reversed only for the matching handle.
+  producers.register(observable, source as unknown as Producer<never>);
   // Compatibility only: ordinary function-constructor prototype identity, no implementation inheritance.
   Object.setPrototypeOf(observable, ObservableImpl.prototype);
   return observable;
@@ -91,7 +95,11 @@ export const Observable = Object.assign(ObservableImpl, {
 
 /** Explicit conversion across the public boundary; no subscription is created. */
 export const fromFP = <T>(source: Producer<T>): Observable<T> => wrap(source);
-export const toFP = <T>(source: Observable<T>): Producer<T> => source[producerKey];
+export const toFP = <T>(source: Observable<T>): Producer<T> => {
+  const producer = producers.lookup(source);
+  if (!producer) throw new TypeError('Expected an Observable created by this compatibility facade');
+  return producer as unknown as Producer<T>;
+};
 
 type SubscriptionCtor = {
   new(initialTeardown?: () => void): Subscription;

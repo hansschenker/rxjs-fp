@@ -8,6 +8,8 @@ An Observable is a description of a dataflow. An operator rewires that descripti
 
 ## Specification
 
+The [M02.2 architecture decision](M02.2-functional-boundaries.md) clarifies that the callable descriptions and operator policies form the functional layer, while subscription identity and execution state belong to the imperative runtime. Named execution paths avoid overload ambiguity for new code.
+
 ```ts
 type Observable<T> = (subscriber: Subscriber<T>) => TeardownLogic;
 type Operator<A, B> = (source: Observable<A>) => Observable<B>;

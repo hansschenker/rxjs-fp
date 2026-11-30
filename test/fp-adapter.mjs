@@ -7,6 +7,7 @@ export const fpAdapter = {
   pipe: fp.pipe,
   identity: fp.identity,
   subscribe: fp.subscribe,
+  subscribePrepared: fp.subscribeWithSubscriber,
   safe: fp.createSubscriber,
   subscription: fp.createSubscription,
   closed: s => s.closed,

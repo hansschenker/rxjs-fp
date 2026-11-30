@@ -27,3 +27,11 @@ test('primary API remains callable and does not expose compatibility constructor
   assert.equal(typeof compat.of(1).subscribe,'function');
   assert.equal(compat.config,fp.config);
 });
+
+test('compatibility producer identity is private and copied facade objects are not registered',()=>{
+  const wrapped=compat.of(1);
+  assert.deepEqual(Object.getOwnPropertySymbols(wrapped),[]);
+  assert.throws(()=>compat.toFP({...wrapped}),TypeError);
+  assert.throws(()=>compat.toFP(Object.create(wrapped)),TypeError);
+  assert.equal(typeof compat.toFP(wrapped),'function');
+});

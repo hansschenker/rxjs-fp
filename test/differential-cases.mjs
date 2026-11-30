@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { withConfig } from './config-bracket.mjs';
 
 const state = (a, s) => [a.stopped(s), a.closed(s)];
 const traceObserver = trace => ({
@@ -22,7 +23,6 @@ export const scenarios = cases;
 
 // Each implementation gets an independent timer queue and global configuration.
 export const runScenario = async (api, item) => {
-  const saved = { ...api.config };
   const previousDelegate = api.timeoutProvider.delegate;
   const queue = new Map();
   let id = 0;
@@ -38,20 +38,20 @@ export const runScenario = async (api, item) => {
       }
     }
   };
-  Object.assign(api.config, { onUnhandledError: null, onStoppedNotification: null, Promise: undefined,
-    useDeprecatedSynchronousErrorHandling: false, useDeprecatedNextContext: false });
-  api.timeoutProvider.delegate = {
-    setTimeout: (fn, _delay, ...args) => { queue.set(++id, () => fn(...args)); return id; },
-    clearTimeout: handle => { queue.delete(handle); }
-  };
-  try {
-    const trace = await item.run(api, tasks);
-    assert.equal(tasks.size(), 0, 'scenario left error-reporting tasks pending');
-    return trace;
-  } finally {
-    Object.assign(api.config, saved);
-    api.timeoutProvider.delegate = previousDelegate;
-  }
+  return withConfig(api.config, { onUnhandledError: null, onStoppedNotification: null, Promise: undefined,
+    useDeprecatedSynchronousErrorHandling: false, useDeprecatedNextContext: false }, async () => {
+    api.timeoutProvider.delegate = {
+      setTimeout: (fn, _delay, ...args) => { queue.set(++id, () => fn(...args)); return id; },
+      clearTimeout: handle => { queue.delete(handle); }
+    };
+    try {
+      const trace = await item.run(api, tasks);
+      assert.equal(tasks.size(), 0, 'scenario left error-reporting tasks pending');
+      return trace;
+    } finally {
+      api.timeoutProvider.delegate = previousDelegate;
+    }
+  });
 };
 
 scenario('lazy construction and independent map indexes', [0, [['N', 2], ['N', 5], ['C']], [['N', 2], ['N', 5], ['C']], 2], a => {

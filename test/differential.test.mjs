@@ -6,6 +6,7 @@ import { compatAdapter } from './compat-adapter.mjs';
 import * as compat from 'rxjs-fp/compat-7.8.2';
 import { compatibilityCases } from './compatibility-cases.mjs';
 import { scenarios, runScenario } from './differential-cases.mjs';
+import { registerGeneratedProperties } from './generated-properties.mjs';
 
 const require = createRequire(import.meta.url);
 // A missing or incorrect oracle is a hard failure, never a skip or fallback.
@@ -19,6 +20,7 @@ const reference = {
   pipe: rx.pipe,
   identity: rx.identity,
   subscribe: (source, ...args) => source.subscribe(...args),
+  subscribePrepared: (source, subscriber) => source.subscribe(subscriber),
   safe: observer => new SafeSubscriber(observer),
   subscription: initial => new rx.Subscription(initial),
   closed: s => s.closed,
@@ -46,3 +48,5 @@ for (const item of compatibilityCases) test(`7.8.2 compatibility API: ${item.nam
   assert.deepEqual(await item.run(compat), expected);
   assert.deepEqual(expected, item.expected);
 });
+
+registerGeneratedProperties(reference, [['FP', fpAdapter], ['compat', compatAdapter]]);

@@ -1,4 +1,4 @@
-import { createObservable, createSubscriber, map, take, pipe, subscribe } from '../dist/index.js';
+import { createObservable, createSubscriber, map, take, pipe, subscribeWithSubscriber } from '../dist/index.js';
 
 // This source describes work. Nothing is emitted while the expression is constructed.
 const source$ = createObservable(upstream => {
@@ -31,5 +31,5 @@ const sink = createSubscriber({
   complete: () => console.log('sink: complete', { stopped: sink.isStopped, closed: sink.closed })
 });
 
-const subscription = subscribe(result$, sink);
+const subscription = subscribeWithSubscriber(result$, sink);
 console.log('subscription: closed =', subscription.closed);
