@@ -3,6 +3,7 @@ import { config } from './config.js';
 import type { ObservableNotification } from './config.js';
 import { captureError, errorContext, reportUnhandledError } from './error-context.js';
 import { timeoutProvider } from './timeout-provider.js';
+import type { UnaryFunction } from './pipe.js';
 
 export type Unsubscribable = Readonly<{
   unsubscribe: () => void;
@@ -32,7 +33,7 @@ export type Subscriber<T> = Observer<T> & Subscription & Readonly<{
   isStopped: () => boolean;
 }>;
 export type Observable<T> = (subscriber: Subscriber<T>) => TeardownLogic;
-export type Operator<A, B> = (source: Observable<A>) => Observable<B>;
+export type Operator<A, B> = UnaryFunction<Observable<A>, Observable<B>>;
 
 export const defaultErrorReporter: ErrorReporter = reportUnhandledError;
 
@@ -367,6 +368,3 @@ export function take(count: number) {
   };
 }
 
-export const composeOperators = <A, B, C>(
-  first: Operator<A, B>, second: Operator<B, C>
-): Operator<A, C> => source => second(first(source));

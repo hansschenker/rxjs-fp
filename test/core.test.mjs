@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createObservable, createSubscription, createSubscriber, subscribe, of, map, take, composeOperators, UnsubscriptionError } from '../dist/index.js';
+import { createObservable, createSubscription, createSubscriber, subscribe, of, map, take, pipe, UnsubscriptionError } from '../dist/index.js';
 
 const collect = source => {
   const signals = [];
@@ -21,7 +21,7 @@ test('lazy and independent producer execution', () => {
 
 test('of, map, take and typed composition cancel synchronous work', () => {
   const projected = [];
-  const op = composeOperators(map(n => { projected.push(n); return n * 2; }), take(2));
+  const op = pipe(map(n => { projected.push(n); return n * 2; }), take(2));
   const { signals, sub } = collect(op(of(1, 2, 3, 4)));
   assert.deepEqual(signals, [2, 4, 'complete']);
   assert.deepEqual(projected, [1, 2]);

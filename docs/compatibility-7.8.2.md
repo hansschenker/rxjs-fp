@@ -30,7 +30,7 @@ M01 is a working functional kernel with 28 passing differential scenarios agains
 | take reentrancy | M01.1.7 delivers final next before completion and teardown; preserves reentrant count/error behavior | Locally and differentially verified for covered cases; broader Subscriber/API conformance remains open |
 | Subscription | All teardown forms, add/remove, initial teardown, managed parentage, EMPTY_SUBSCRIPTION and aggregated UnsubscriptionError implemented; closed() exposes physical closure | Verify functional representation and full parity |
 | Subscriber | Consumer and operator error boundaries separated; global config, timeout provider, stopped notification hooks and deprecated flags implemented; independent isStopped() and closed() accessors | Verify functional lifecycle representation, integrate legacy error contexts into future Subject operations and verify full parity |
-| Observable | Callable producer; standalone subscribe with deprecated positional overloads; functional forEach and toPromise with configured/explicit Promise constructors | Preserve create, lift functionality, pipe, remaining instance adapters and structural subscriber interoperability; document functional equivalents |
+| Observable | Callable producer; standalone subscribe with deprecated positional overloads; functional forEach and toPromise with configured/explicit Promise constructors | Preserve create, lift functionality, remaining instance adapters (including method-based pipe) and structural subscriber interoperability; document functional equivalents |
 | of | Basic synchronous values | Preserve deprecated scheduler arguments and tagged overloads |
 | Verification | 149 regression/trace tests and 28 installed-reference comparisons pass in [CI](https://github.com/hansschenker/rxjs-fp/actions/runs/46409474300) | Extend differential coverage and port further tagged tests as new APIs are implemented |
 
@@ -57,4 +57,4 @@ Only one composition primitive is needed: **pipe(...functions)**, following the 
 - Verify valid heterogeneous chains, invalid adjacent types, zero/one function, generic operators, and long chains; compare with the exact reference release.
 - The prototype composeOperators helper is provisional and should be replaced by pipe in M02, not promoted to an additional public composition primitive.
 
-M02 remains planned, not implemented.
+M02 implementation: standalone pipe, identity and UnaryFunction; typed overloads through nine functions and a checked variadic tuple tail. Fixed-length annotated tails are checked end-to-end; dynamically sized arrays and explicit upstream-style long generic argument lists retain an unknown output. Complex polymorphic or overloaded tail functions can require explicit specialization. The provisional composeOperators export is removed. See [M02 specification](M02-pipe.md); CI verification is in progress.

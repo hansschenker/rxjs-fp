@@ -1,10 +1,10 @@
-import { composeOperators, createObservable, map, of, subscribe, take } from '../src/index.js';
+import { pipe, createObservable, map, of, subscribe, take } from '../src/index.js';
 import type { Observable, Observer, Operator } from '../src/index.js';
 
 const source: Observable<number> = of(1, 2, 3);
 const text: Observable<string> = map((n: number) => String(n))(source);
 const limited: Observable<string> = take(1)(text);
-const op: Operator<number, number> = composeOperators(
+const op: Operator<number, number> = pipe(
   map((n: number) => String(n)), map((s: string) => s.length)
 );
 subscribe(op(source), { next: n => n.toFixed() });
@@ -13,7 +13,7 @@ subscribe(custom, { next: n => n.toFixed() });
 // @ts-expect-error: map's source must emit numbers.
 map((n: number) => n + 1)(of('x'));
 // @ts-expect-error: incompatible adjacent operator types.
-composeOperators(map((n: number) => String(n)), map((n: number) => n + 1));
+pipe(map((n: number) => String(n)), map((n: number) => n + 1));
 // @ts-expect-error: a string source cannot connect to a number observer.
 subscribe(limited, { next: (n: number) => n.toFixed() });
 // @ts-expect-error: observers may not narrow their accepted value type.
@@ -129,3 +129,48 @@ void [stoppedState, physicalState, ownedResource];
 owned.isStopped();
 // @ts-expect-error: the lifecycle accessor is read-only.
 numeric.isStopped = () => false;
+
+// M02: the sole unary composition primitive, with a checked variadic tail.
+import { identity } from '../src/index.js';
+import type { UnaryFunction } from '../src/index.js';
+const increment = (n: number) => n + 1;
+const stringify = (n: number) => String(n);
+const size = (s: string) => s.length;
+const positive = (n: number) => n > 0;
+const id = pipe();
+const identityNumber: number = id(1);
+const identityText: string = id('a');
+const single = pipe(identity);
+const singleText: string = single('b');
+const singleTake: Observable<number> = pipe(take(1))(source);
+const explicitSingle: UnaryFunction<number, string> = pipe<number, string>(stringify);
+const ordinary: UnaryFunction<number, boolean> = pipe(increment, n => String(n), s => s.length, positive);
+const reactive: Operator<number, string> = pipe(map((n: number) => n * 2), take(2), map(n => n.toFixed()));
+const genericFirst: Operator<number, string> = pipe(take(2), map((n: number) => n.toFixed()));
+const nine = [increment, increment, increment, increment, increment, increment, increment, increment, increment] as const;
+const long: UnaryFunction<number, boolean> = pipe(...nine, stringify, size, positive);
+const longIdentity: UnaryFunction<number, boolean> = pipe(...nine, identity, stringify, size, positive);
+const nineOperators = Array.from({length: 9}, () => map((n: number) => n + 1));
+const op1 = map((n: number) => n + 1);
+const longReactive: Operator<number, string> = pipe(op1, op1, op1, op1, op1, op1, op1, op1, op1, take(2), map((n: number) => n.toFixed()));
+const narrow: 1 = pipe(...nine, (_n: number): 1 => 1)(0);
+const dynamic: UnaryFunction<number, number>[] = [increment, increment];
+const dynamicOutput: unknown = pipe(...nine, ...dynamic)(0);
+const explicitLong = pipe<number,number,number,number,number,number,number,number,number,number>(...nine, stringify, size);
+const explicitLongOutput: unknown = explicitLong(0);
+void [identityNumber, identityText, singleText, singleTake, explicitSingle, ordinary, reactive, genericFirst, long, longIdentity, nineOperators, longReactive, narrow, dynamicOutput, explicitLongOutput];
+// @ts-expect-error: mismatched adjacent types in the first nine functions.
+pipe(stringify, increment);
+// @ts-expect-error: mismatched input at the variadic boundary.
+pipe(...nine, (s: string) => s.length);
+// @ts-expect-error: mismatched adjacent types deep in the variadic tail.
+pipe(...nine, stringify, increment);
+// @ts-expect-error: a union result cannot be passed to a narrower input.
+pipe(...nine, (n: number): number | string => n, increment);
+// @ts-expect-error: the exact long chain result is boolean, not string.
+const wrongLong: UnaryFunction<number, string> = pipe(...nine, stringify, size, positive);
+// @ts-expect-error: dynamically sized tails have unknown results, not assumed number.
+const wrongDynamic: number = pipe(...nine, ...dynamic)(0);
+// @ts-expect-error: Observable type mismatch in a composed long chain.
+pipe(op1, op1, op1, op1, op1, op1, op1, op1, op1, take(2), map((s: string) => s.length));
+void [wrongLong, wrongDynamic];

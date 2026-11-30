@@ -218,3 +218,84 @@ scenario('forEach rejects callback error and synchronously cancels producer', [1
   catch (e) { trace.push(e === failure); }
   return trace;
 });
+
+// M02: the same composition scenarios run through both libraries' own pipe.
+scenario('pipe zero functions returns the shared generic identity', [true, true, 42, 'x'], a => {
+  const value = {};
+  const id = a.pipe();
+  return [id === a.identity, id(value) === value, id(42), id('x')];
+});
+scenario('pipe one function preserves identity without executing it', [true, 0, 6, 1], a => {
+  let calls = 0;
+  const fn = n => { calls++; return n * 2; };
+  const result = a.pipe(fn);
+  return [result === fn, calls, result(3), calls];
+});
+scenario('pipe composes ordinary heterogeneous functions in left-to-right order', [0, ['increment', 3], ['stringify', 4], ['predicate', '4'], true], a => {
+  const trace = [];
+  const fn = a.pipe(n => { trace.push(['increment', n]); return n + 1; },
+    n => { trace.push(['stringify', n]); return String(n); },
+    s => { trace.push(['predicate', s]); return s === '4'; });
+  const before = trace.length;
+  const output = fn(3);
+  return [before, ...trace, output];
+});
+scenario('pipe longer than nine functions preserves execution order and output', [12, [0,1,2,3,4,5,6,7,8,9,10,11]], a => {
+  const trace = [];
+  const functions = Array.from({length: 12}, (_, i) => n => { trace.push(i); return n + 1; });
+  const output = a.pipe(...functions)(0);
+  return [output, trace];
+});
+scenario('pipe ordinary exception stops later functions and keeps error identity', ['first', 'second', true], a => {
+  const trace = [];
+  const failure = new Error('ordinary');
+  const fn = a.pipe(n => { trace.push('first'); return n; }, () => { trace.push('second'); throw failure; }, n => { trace.push('never'); return n; });
+  return [...trace, ...(() => { const error = catchError(() => fn(1)); return [...trace, error === failure]; })()];
+});
+scenario('pipe composition is associative for pure functions', [true, 8, 8], a => {
+  const f = n => n + 1, g = n => n * 2, h = n => n - 2;
+  const left = a.pipe(a.pipe(f, g), h)(4);
+  const right = a.pipe(f, a.pipe(g, h))(4);
+  return [left === right, left, right];
+});
+scenario('pipe constructs lazy Observable and coordinates map, take, terminal delivery and cleanup', ['constructed', 'connect', ['source',1], ['map',1], ['N','value=2'], ['source',2], ['map',2], ['N','value=4'], ['C',true,false], ['source closed',true], 'teardown', ['sink closed',true]], a => {
+  const trace = [];
+  const source = a.source(s => {
+    trace.push('connect');
+    for (const n of [1,2,3,4]) {
+      if (a.closed(s)) break;
+      trace.push(['source',n]); s.next(n);
+    }
+    trace.push(['source closed',a.closed(s)]); s.complete();
+    return () => trace.push('teardown');
+  });
+  const transform = a.pipe(a.map(n => { trace.push(['map',n]); return n*2; }),a.take(2),a.map(n => 'value='+n));
+  const result = transform(source);
+  trace.push('constructed');
+  const sink = a.safe({next: value => trace.push(['N',value]),complete: () => trace.push(['C',...state(a,sink)])});
+  const sub = a.subscribe(result,sink);
+  return [...trace,['sink closed',a.closed(sub)]];
+});
+scenario('pipe Observable chain allocates index and count independently for every subscription', [[['N','10:0'],['N','10:1'],['C']],[['N','10:0'],['N','10:1'],['C']]], a => {
+  const transform = a.pipe(a.map((n,i) => n+':'+i),a.take(2));
+  const source = transform(a.of(10,10,10));
+  return [record(a,source).trace, record(a,source).trace];
+});
+scenario('pipe projection failure crosses take and cancels before further source work', [['project',1],['N','2'],['project',2],['E','projection'],'cleanup'], a => {
+  const trace = [];
+  const source = a.source(s => {
+    for (const n of [1,2,3]) { if (a.closed(s)) break; s.next(n); }
+    return () => trace.push('cleanup');
+  });
+  const result = a.pipe(a.map(n => {trace.push(['project',n]); if(n===2) throw 'projection';return n*2;}),a.take(3),a.map(String))(source);
+  a.subscribe(result,traceObserver(trace));
+  return trace;
+});
+scenario('pipe explicit cancellation disposes upstream without completing downstream', [['N',2],'cleanup',true,true], a => {
+  const trace = []; let upstream;
+  const source = a.source(s => {upstream=s;return () => trace.push('cleanup');});
+  const result = a.pipe(a.map(n => n*2),a.take(3))(source);
+  const sub = a.subscribe(result,traceObserver(trace));
+  upstream.next(1); sub.unsubscribe(); upstream.next(2);
+  return [...trace,a.closed(upstream),a.closed(sub)];
+});

@@ -4,6 +4,8 @@ import { timeoutProvider } from '../dist/timeout-provider.js';
 // Normalize the representation, not the behavior. Both libraries run their own code.
 export const fpAdapter = {
   source: fp.createObservable,
+  pipe: fp.pipe,
+  identity: fp.identity,
   subscribe: fp.subscribe,
   safe: fp.createSubscriber,
   subscription: fp.createSubscription,
