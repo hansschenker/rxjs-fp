@@ -66,3 +66,16 @@ createUnsubscriptionError('failure');
 // @ts-expect-error: causes are unknown, not implicitly strings.
 const unsafeCause: string = aggregate.errors[0];
 void unsafeCause;
+
+// M01.1.5: operator subscriber input/output types and prepared subscriber reuse.
+import { createSubscriber, createOperatorSubscriber } from '../src/index.js';
+import type { Subscriber } from '../src/index.js';
+const numeric = createSubscriber<number>({});
+const forward: Subscriber<number> = createOperatorSubscriber(numeric);
+const transformed: Subscriber<string> = createOperatorSubscriber<string, number>(numeric, text => numeric.next(text.length));
+subscribe(of('word'), transformed);
+subscribe(of(1), forward);
+// @ts-expect-error: default forwarding cannot silently change the value type.
+createOperatorSubscriber<string, number>(numeric);
+// @ts-expect-error: a prepared string subscriber cannot receive a number source.
+subscribe(of(1), transformed);

@@ -29,7 +29,7 @@ M01 is a working functional kernel, not yet proven 7.8.2-equivalent. The followi
 | take count | Rejects negative, fractional, NaN and infinite counts | Match tagged take implementation, including nonpositive counts completing without subscribing; test unusual counts and reentrancy |
 | take reentrancy | Unsubscribes upstream before final delivery | Preserve tagged behavior and ordering, including teardown timing |
 | Subscription | All teardown forms, add/remove, initial teardown, managed parentage, EMPTY_SUBSCRIPTION and aggregated UnsubscriptionError implemented; function-valued closed remains | Preserve physical closed state; verify functional representation and full parity |
-| Subscriber | Logical closure conflates stopped/closed; custom reporting | Preserve isStopped vs closed timing, stopped notification hooks, legacy error/context options and error reporting timing |
+| Subscriber | Consumer and operator error boundaries separated; timer-task reporting implemented with provisional reporter; logical closure still conflates stopped/closed | Preserve isStopped vs closed timing, stopped notification hooks, global config, timeout provider and legacy error/context options |
 | Observable | Callable producer; standalone subscribe | Preserve callback overloads, create, lift functionality, pipe, forEach and toPromise; document functional equivalents and adapters |
 | of | Basic synchronous values | Preserve deprecated scheduler arguments and tagged overloads |
 | Verification | Local contract tests | Add differential tests against exact RxJS 7.8.2; port relevant tagged tests |
@@ -40,7 +40,7 @@ M01 is a working functional kernel, not yet proven 7.8.2-equivalent. The followi
 - [ ] M01.1.1 — Separate isStopped and closed
 - [x] M01.1.3 — Subscription ownership, add/remove and parentage ([specification and verification](M01.1.3-subscription-ownership.md))
 - [x] M01.1.4 — Aggregated UnsubscriptionError ([specification and verification](M01.1.4-unsubscription-error.md))
-- [ ] M01.1.5 — Separate consumer and operator error handling
+- [x] M01.1.5 — Separate consumer and operator error handling ([specification and verification](M01.1.5-error-boundaries.md))
 - [ ] M01.1.6 — Deprecated configuration behavior
 - [ ] M01.1.7 — take execution order and count semantics
 - [ ] M01.1.8 — Differential verification against RxJS 7.8.2
