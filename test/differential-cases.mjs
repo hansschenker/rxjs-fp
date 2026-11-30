@@ -299,3 +299,38 @@ scenario('pipe explicit cancellation disposes upstream without completing downst
   upstream.next(1); sub.unsubscribe(); upstream.next(2);
   return [...trace,a.closed(upstream),a.closed(sub)];
 });
+
+// M02.1: property semantics and reentrant pure transition continuations.
+scenario('producer uses RxJS-style while (!subscriber.closed) without normalization', ['boolean','boolean',1,2,3,'complete',true,'cleanup'], a => {
+  const trace = [];
+  const source = a.source(s => {
+    trace.push(typeof s.closed, typeof s.isStopped);
+    let n = 0;
+    while (!s.closed) {
+      if (++n > 10) throw new Error('producer failed to stop');
+      s.next(n);
+    }
+    trace.push(s.closed);
+    return () => trace.push('cleanup');
+  });
+  a.subscribe(a.take(3)(source), { next: n => trace.push(n), complete: () => trace.push('complete') });
+  return trace;
+});
+scenario('map commits its index before a projection recursively emits', [['project',1,0],['project',2,1],['N','2:1'],['N','1:0'],['C'],'cleanup'], a => {
+  const trace=[];let upstream;
+  const result=a.map((n,i)=>{trace.push(['project',n,i]);if(n===1)upstream.next(2);return n+':'+i;})(a.source(s=>{upstream=s;return()=>trace.push('cleanup');}));
+  a.subscribe(result,traceObserver(trace));
+  upstream.next(1);upstream.complete();return trace;
+});
+scenario('fractional take rechecks live count after a reentrant suppressed emission', [1,'complete','cleanup'], a => {
+  const trace=[];let upstream;
+  a.subscribe(a.take(1.5)(a.source(s=>{upstream=s;return()=>trace.push('cleanup');})), {
+    next:n=>{trace.push(n);upstream.next(2);},complete:()=>trace.push('complete')
+  });
+  upstream.next(1);return trace;
+});
+scenario('deprecated map thisArg uses the original receiver and per-subscription index', [[['N',5],['N',7],['C']],[['N',5],['N',7],['C']]], a => {
+  const context={base:4};
+  const source=a.map(function(n,i){assert.equal(this,context);return this.base+n+i;},context)(a.of(1,2));
+  return [record(a,source).trace,record(a,source).trace];
+});

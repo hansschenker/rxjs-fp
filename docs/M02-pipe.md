@@ -1,5 +1,7 @@
 # M02 — Typed variadic pipe()
 
+> Historical milestone record: [M02.1](M02.1-core-hardening.md) supersedes the earlier callable lifecycle accessors with read-only boolean getters, and the earlier weak registries/eager parent collection with guarded symbol metadata and lazy parentage. The historical verification counts below remain unchanged.
+
 Status: complete and verified in GitHub Actions, 30 November 2026.
 
 ## Intuition

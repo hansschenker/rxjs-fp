@@ -4,11 +4,11 @@ import { createObservable, createSubscriber, map, take, pipe, subscribe } from '
 const source$ = createObservable(upstream => {
   console.log('source: connect');
   for (const n of [1, 2, 3, 4]) {
-    if (upstream.closed()) break;
+    if (upstream.closed) break;
     console.log('source: next', n);
     upstream.next(n);
   }
-  console.log('source: closed =', upstream.closed());
+  console.log('source: closed =', upstream.closed);
   upstream.complete();
   return () => console.log('source: teardown');
 });
@@ -28,8 +28,8 @@ console.log('expression constructed; no producer has run');
 const sink = createSubscriber({
   next: value => console.log('sink: next', value),
   error: error => console.error('sink: error', error),
-  complete: () => console.log('sink: complete', { stopped: sink.isStopped(), closed: sink.closed() })
+  complete: () => console.log('sink: complete', { stopped: sink.isStopped, closed: sink.closed })
 });
 
 const subscription = subscribe(result$, sink);
-console.log('subscription: closed =', subscription.closed());
+console.log('subscription: closed =', subscription.closed);

@@ -160,7 +160,7 @@ test('legacy next context is a derived observer that can cancel synchronously', 
   const sub = subscribe(of(1, 2, 3), observer);
   assert.equal(observer.count, 0);
   assert.deepEqual(trace, [1]);
-  assert.equal(sub.closed(), true);
+  assert.equal(sub.closed, true);
 });
 
 test('legacy next context binds error and complete handlers to their derived observer', () => {
@@ -227,7 +227,7 @@ test('promise conversions reject source errors; forEach rejects and cancels on c
   await assert.rejects(toPromise(s => s.error(failure)), e => e === failure);
   await assert.rejects(forEach(s => s.error(failure), () => {}), e => e === failure);
   const trace = [];
-  const source = s => { for (const n of [1,2,3]) { if (s.closed()) break; s.next(n); } return () => trace.push('cleanup'); };
+  const source = s => { for (const n of [1,2,3]) { if (s.closed) break; s.next(n); } return () => trace.push('cleanup'); };
   await assert.rejects(forEach(source, n => { trace.push(n); throw failure; }), e => e === failure);
   assert.deepEqual(trace, [1,'cleanup']);
 });

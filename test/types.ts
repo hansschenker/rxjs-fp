@@ -121,14 +121,14 @@ const wrongTake: Observable<string> = take(1)(source);
 void wrongTake;
 
 // M01.1.1: independent read-only lifecycle accessors.
-const stoppedState: boolean = numeric.isStopped();
-const physicalState: boolean = numeric.closed();
+const stoppedState: boolean = numeric.isStopped;
+const physicalState: boolean = numeric.closed;
 const ownedResource: Subscription = numeric;
 void [stoppedState, physicalState, ownedResource];
 // @ts-expect-error: a plain subscription does not have a signal-stopped state.
-owned.isStopped();
+owned.isStopped;
 // @ts-expect-error: the lifecycle accessor is read-only.
-numeric.isStopped = () => false;
+numeric.isStopped = false;
 
 // M02: the sole unary composition primitive, with a checked variadic tail.
 import { identity } from '../src/index.js';
@@ -174,3 +174,39 @@ const wrongDynamic: number = pipe(...nine, ...dynamic)(0);
 // @ts-expect-error: Observable type mismatch in a composed long chain.
 pipe(op1, op1, op1, op1, op1, op1, op1, op1, op1, take(2), map((s: string) => s.length));
 void [wrongLong, wrongDynamic];
+
+// M02.1: the source sees read-only boolean lifecycle fields directly.
+const closedFlag: boolean = numeric.closed;
+const stoppedFlag: boolean = numeric.isStopped;
+void [closedFlag, stoppedFlag];
+// @ts-expect-error: closed is a read-only boolean property.
+numeric.closed = false;
+// @ts-expect-error: the old callable accessor was deliberately removed.
+numeric.closed();
+
+// M02.1: pure command algebra and compatibility package type boundary.
+import { mapStep, takeStep, createInterpreter, nextNotification } from '../src/index.js';
+import type { OperatorCommand, Notification, Step, OperatorEvent } from '../src/index.js';
+import * as compat from '../src/compat-7.8.2.js';
+const mapPolicy: Step<number, OperatorEvent<number>, OperatorCommand<number, string>> = mapStep;
+const takePolicy = takeStep(2);
+const notification: Notification<number> = nextNotification(1);
+const interpreted = createInterpreter(0, mapPolicy, {
+  project: (n, i) => String(n+i), next: s => s.toUpperCase(), error: e => { void e; }, complete: () => {}
+});
+interpreted.dispatch(notification);
+void takePolicy;
+const compatibleSource = new compat.Observable<number>(s => { while (!s.closed) { s.next(1); s.complete(); } });
+const compatibleResult: compat.Observable<string> = compatibleSource.pipe(compat.map(n => n.toFixed()), compat.take(1));
+compatibleResult.subscribe(s => s.toUpperCase());
+const fpResult: Observable<string> = compat.toFP(compatibleResult);
+const rawSubscriber = new compat.Subscriber<number>({ next: n=>n.toFixed(), error:()=>{}, complete:()=>{} });
+const compatibleSubscription: compat.Subscription = rawSubscriber;
+const legacyMap: Operator<number, number> = map(function(this:{base:number}, n:number){return this.base+n;},{base:1});
+void [fpResult,compatibleSubscription,legacyMap];
+// @ts-expect-error: compatibility pipe cannot accept mismatched operator input.
+compatibleSource.pipe(compat.map((s:string)=>s.length));
+// @ts-expect-error: a compatibility object is not a callable FP Observable.
+subscribe(compatibleResult, s=>s);
+// @ts-expect-error: pure policy input is number, not string.
+interpreted.dispatch(nextNotification('wrong'));

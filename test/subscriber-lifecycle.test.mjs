@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import { config, createSubscriber, createOperatorSubscriber, createSubscription, subscribe, of, take, UnsubscriptionError } from '../dist/index.js';
 import { timeoutProvider } from '../dist/timeout-provider.js';
 
-const state = subscriber => [subscriber.isStopped(), subscriber.closed()];
+const state = subscriber => [subscriber.isStopped, subscriber.closed];
 
 // Reference: RxJS 7.8.2 Subscriber.ts, Subscription.ts and Observable.ts.
 test('active subscriber and plain subscription have distinct state responsibilities', () => {
   const s = createSubscriber({});
   const resource = createSubscription();
   assert.deepEqual(state(s), [false, false]);
-  assert.equal(resource.closed(), false);
+  assert.equal(resource.closed, false);
   assert.equal('isStopped' in resource, false);
   s.unsubscribe(); resource.unsubscribe();
   assert.deepEqual(state(s), [true, true]);
@@ -182,4 +182,15 @@ test('of on closed subscriber attempts only completion, as fromArrayLike does in
     config.onStoppedNotification = originalHook;
     timeoutProvider.delegate = originalDelegate;
   }
+});
+
+test('lifecycle accessors are live boolean getters, not truthy function objects', () => {
+  const s = createSubscriber({});
+  assert.equal(typeof s.closed, 'boolean');
+  assert.equal(typeof s.isStopped, 'boolean');
+  assert.throws(() => { s.closed = true; }, TypeError);
+  assert.throws(() => { s.isStopped = true; }, TypeError);
+  s.unsubscribe();
+  assert.equal(s.closed, true);
+  assert.equal(s.isStopped, true);
 });

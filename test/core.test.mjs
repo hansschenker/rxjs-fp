@@ -25,7 +25,7 @@ test('of, map, take and typed composition cancel synchronous work', () => {
   const { signals, sub } = collect(op(of(1, 2, 3, 4)));
   assert.deepEqual(signals, [2, 4, 'complete']);
   assert.deepEqual(projected, [1, 2]);
-  assert.equal(sub.closed(), true);
+  assert.equal(sub.closed, true);
 });
 
 test('take(0) does not connect', () => {
@@ -44,7 +44,7 @@ test('protocol ignores signals after first terminal event', () => {
   const error = new Error('source');
   const result = collect(s => { s.next(1); s.error(error); s.next(2); s.complete(); s.error(error); });
   assert.deepEqual(result.signals, [1, error]);
-  assert.equal(result.sub.closed(), true);
+  assert.equal(result.sub.closed, true);
 });
 
 test('projection errors close upstream and stop cooperative production', () => {
@@ -94,13 +94,13 @@ test('closed parent immediately closes child; initializer still runs and tears d
   const parent = createSubscription();
   parent.unsubscribe();
   const child = subscribe(s => {
-    trace.push(['connected', s.closed(), s.isStopped()]);
+    trace.push(['connected', s.closed, s.isStopped]);
     s.next(1);
     s.complete();
     return () => trace.push('cleanup');
   }, { next: n => trace.push(n), complete: () => trace.push('complete') }, parent);
   assert.deepEqual(trace, [['connected', true, true], 'cleanup']);
-  assert.equal(child.closed(), true);
+  assert.equal(child.closed, true);
 });
 
 test('completed children detach from parent and active children cancel', () => {
@@ -116,7 +116,7 @@ test('completed children detach from parent and active children cancel', () => {
   let cleaned = 0;
   const active = subscribe(() => () => { cleaned++; }, {}, parent);
   parent.unsubscribe();
-  assert.equal(active.closed(), true);
+  assert.equal(active.closed, true);
   assert.equal(cleaned, 1);
   assert.equal(removed.length, 101);
   assert.equal(removed.at(-1), active);
@@ -142,19 +142,19 @@ test('take suppresses reentrant extra values but preserves upstream projection o
   emitter.next(1);
   assert.deepEqual(seen, [1, 2]);
   assert.deepEqual(values, [1, 'complete']);
-  assert.equal(sub.closed(), true);
+  assert.equal(sub.closed, true);
 });
 
 test('terminal delivery stops signals before physical closure and rejects reentrancy', () => {
   const values = [];
   let s;
   s = createSubscriber({ next: n => values.push(n), complete: () => {
-    values.push(['terminal', s.isStopped(), s.closed()]);
+    values.push(['terminal', s.isStopped, s.closed]);
     s.next(2); s.complete(); values.push('complete');
   } });
   s.next(1); s.complete();
   assert.deepEqual(values, [1, ['terminal', true, false], 'complete']);
-  assert.equal(s.closed(), true);
+  assert.equal(s.closed, true);
 });
 
 test('map index resets independently on each subscription', () => {

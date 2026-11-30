@@ -28,7 +28,7 @@ test('no finalizer failure means no thrown error', () => {
   const sub = createSubscription(() => {});
   sub.add(() => {});
   assert.doesNotThrow(() => sub.unsubscribe());
-  assert.equal(sub.closed(), true);
+  assert.equal(sub.closed, true);
 });
 
 test('initial and registered teardown failures aggregate in execution order', () => {
@@ -44,7 +44,7 @@ test('initial and registered teardown failures aggregate in execution order', ()
   raises(() => sub.unsubscribe(), [first, second, third]);
   assert.deepEqual(trace, ['initial', 'function', 'object', 'success']);
   assert.deepEqual(reported, []);
-  assert.equal(sub.closed(), true);
+  assert.equal(sub.closed, true);
   assert.doesNotThrow(() => sub.unsubscribe());
   assert.equal(trace.length, 4);
 });
@@ -60,7 +60,7 @@ test('nested child and grandchild aggregate errors flatten in traversal order', 
   root.add(() => { trace.push('root tail'); throw 'root tail'; });
   raises(() => root.unsubscribe(), ['root', 'child', 'grandchild', 'child tail', 'root tail']);
   assert.deepEqual(trace, ['root', 'child', 'grandchild', 'child tail', 'root tail']);
-  assert.ok([root, child, grandchild].every(s => s.closed()));
+  assert.ok([root, child, grandchild].every(s => s.closed));
 });
 
 test('existing aggregate from initial teardown and from ordinary finalizer flatten', () => {
@@ -92,8 +92,8 @@ test('failed child detaches from all parents before cleanup', () => {
   const child = createSubscription(() => { calls++; throw failure; });
   a.add(child); b.add(child);
   raises(() => a.unsubscribe(), [failure]);
-  assert.equal(b.closed(), false);
-  assert.equal(child.closed(), true);
+  assert.equal(b.closed, false);
+  assert.equal(child.closed, true);
   assert.doesNotThrow(() => b.unsubscribe());
   assert.equal(calls, 1);
 });
@@ -104,7 +104,7 @@ test('closed add executes immediately and throws the original exception', () => 
   const failure = new Error('late');
   assert.throws(() => sub.add(() => { throw failure; }), e => e === failure);
   assert.throws(() => EMPTY_SUBSCRIPTION.add({ unsubscribe() { throw failure; } }), e => e === failure);
-  assert.equal(sub.closed(), true);
+  assert.equal(sub.closed, true);
 });
 
 test('adding a failing child to a closed parent preserves the child aggregate', () => {
@@ -112,7 +112,7 @@ test('adding a failing child to a closed parent preserves the child aggregate', 
   parent.unsubscribe();
   const child = createSubscription(() => { throw 'child'; });
   raises(() => parent.add(child), ['child']);
-  assert.equal(child.closed(), true);
+  assert.equal(child.closed, true);
 });
 
 test('a finalizer returned after synchronous completion throws at subscribe boundary', () => {
@@ -154,7 +154,7 @@ test('terminal delivery occurs before aggregated cleanup when subscriber complet
   s.add(() => { trace.push('cleanup'); throw 'failure'; });
   raises(() => s.complete(), ['failure']);
   assert.deepEqual(trace, ['complete', 'cleanup']);
-  assert.equal(s.closed(), true);
+  assert.equal(s.closed, true);
   assert.doesNotThrow(() => s.complete());
 });
 
@@ -166,6 +166,6 @@ test('7.8.2 message formatting preserves the null/undefined toString edge case a
     sub.add(() => trace.push('cleanup'));
     assert.throws(() => sub.unsubscribe(), TypeError);
     assert.deepEqual(trace, ['cleanup']);
-    assert.equal(sub.closed(), true);
+    assert.equal(sub.closed, true);
   }
 });

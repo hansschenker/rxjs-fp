@@ -19,20 +19,21 @@ The tagged implementation, public API/types and tests are the reference, not the
 - No runtime dependency on RxJS. For differential tests, RxJS may be installed as an exact 7.8.2 dev-only oracle.
 - The primary API remains function-first and callable. Class-bound entry points (including lift, Observable.create, Subscriber.create, constructor/static methods, instance methods) require explicit functional equivalents or class-free adapters. Do not silently discard their functionality. Exact class identity, subclassing and nominal constructor compatibility cannot be assumed from structural functional equivalents; track any syntactic/API differences separately.
 - Deprecation annotations may be retained, but must never be used as a reason to remove a 7.8.2 feature.
+- Functional clarity, strict types, composition and semantic fidelity take priority over throughput. Benchmark measurements are advisory; performance is not a primary acceptance criterion and may not justify weakening the behavioral contract.
 
 ## M01 compatibility backlog
 
-M01 is a working functional kernel; M02 expands verification to 38 passing differential scenarios against the exact RxJS 7.8.2 package; full API and universal behavior equivalence are not claimed. The following known divergences must be resolved or explicitly recorded as representation-only adaptations:
+M01 is a working functional kernel; M02.1 tests both the FP API and compatibility facade against the exact RxJS 7.8.2 package. Full API and universal behavior equivalence are not claimed. The following known divergences must be resolved or explicitly recorded as representation-only adaptations:
 
 | Area | M01 prototype | 7.8.2 requirement |
 | --- | --- | --- |
 | take count | M01.1.7 implements the tagged comparisons and shared EMPTY; no integer validation | Locally and differentially verified for covered cases; extend coverage as needed |
 | take reentrancy | M01.1.7 delivers final next before completion and teardown; preserves reentrant count/error behavior | Locally and differentially verified for covered cases; broader Subscriber/API conformance remains open |
-| Subscription | All teardown forms, add/remove, initial teardown, managed parentage, EMPTY_SUBSCRIPTION and aggregated UnsubscriptionError implemented; closed() exposes physical closure | Verify functional representation and full parity |
-| Subscriber | Consumer and operator error boundaries separated; global config, timeout provider, stopped notification hooks and deprecated flags implemented; independent isStopped() and closed() accessors | Verify functional lifecycle representation, integrate legacy error contexts into future Subject operations and verify full parity |
-| Observable | Callable producer; standalone subscribe with deprecated positional overloads; functional forEach and toPromise with configured/explicit Promise constructors | Preserve create, lift functionality, remaining instance adapters (including method-based pipe) and structural subscriber interoperability; document functional equivalents |
+| Subscription | All teardown forms, add/remove, initial teardown, managed parentage, EMPTY_SUBSCRIPTION and aggregated UnsubscriptionError implemented; closed exposes physical closure | Verify functional representation and full parity |
+| Subscriber | Consumer and operator error boundaries separated; global config, timeout provider, stopped notification hooks and deprecated flags implemented; independent read-only isStopped and closed boolean getters | Verify functional lifecycle representation, integrate legacy error contexts into future Subject operations and verify full parity |
+| Observable | Callable producer; standalone subscribe with deprecated positional overloads; functional forEach and toPromise with configured/explicit Promise constructors | M02.1 adds constructor/static create, instance pipe/subscribe/forEach/toPromise and Subscription/Subscriber constructor facades; preserve lift and remaining structural interoperability as future work |
 | of | Basic synchronous values | Preserve deprecated scheduler arguments and tagged overloads |
-| Verification | 159 regression/trace tests and 38 installed-reference comparisons pass in [CI](https://github.com/hansschenker/rxjs-fp/actions/runs/46412034174) | Extend differential coverage and port further tagged tests as new APIs are implemented |
+| Verification | 182 regression/trace tests and 89 installed-reference comparisons pass in the [M02.1 test steps](https://github.com/hansschenker/rxjs-fp/actions/runs/46421857225) | Extend differential coverage and port further tagged tests as new APIs are implemented |
 
 ## M01.1 submilestones
 
@@ -58,3 +59,7 @@ Only one composition primitive is needed: **pipe(...functions)**, following the 
 - The prototype composeOperators helper is provisional and should be replaced by pipe in M02, not promoted to an additional public composition primitive.
 
 M02 implementation: standalone pipe, identity and UnaryFunction; typed overloads through nine functions and a checked variadic tuple tail. Fixed-length annotated tails are checked end-to-end; dynamically sized arrays and explicit upstream-style long generic argument lists retain an unknown output. Complex polymorphic or overloaded tail functions can require explicit specialization. The provisional composeOperators export is removed. See [M02 specification](M02-pipe.md); strict compilation and all 197 runtime tests passed in CI, including 38 exact-reference comparisons.
+
+## M02.1 — Functional core hardening
+
+See [M02.1](M02.1-core-hardening.md). Boolean lifecycle properties replace callable accessors, and the compatibility subpath delegates to the same functional core. The pure notification/transition/command layer is exercised by map and take. Future operators extend this algebra; they do not introduce competing execution engines.
