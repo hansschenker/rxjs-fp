@@ -41,7 +41,7 @@ npm install
 npm test
 ```
 
-The tests use Node's built-in test runner and strict TypeScript compile-time assertions. M01.1.2 adds eight teardown tests; M01.1.3 adds 15 subscription ownership tests; M01.1.4 adds 15 error-aggregation tests; M01.1.5 adds 15 error-boundary tests; M01.1.6 adds 21 configuration tests; M01.1.7 adds 18 take regression tests (107 total runtime tests). M01 includes reference implementations of of, map, take and binary composition to demonstrate the execution contract, not to claim the full RxJS API.
+The tests use Node's built-in test runner and strict TypeScript compile-time assertions. M01.1.2 adds eight teardown tests; M01.1.3 adds 15 subscription ownership tests; M01.1.4 adds 15 error-aggregation tests; M01.1.5 adds 15 error-boundary tests; M01.1.6 adds 21 configuration tests; M01.1.7 adds 18 take regression tests; M01.1.1 adds 14 subscriber lifecycle tests (121 total runtime tests). M01 includes reference implementations of of, map, take and binary composition to demonstrate the execution contract, not to claim the full RxJS API.
 
 See [M01 specification](docs/M01-core.md) and [contributors](CONTRIBUTORS.md).
 
@@ -49,6 +49,7 @@ See [M01 specification](docs/M01-core.md) and [contributors](CONTRIBUTORS.md).
 
 - [x] M01 — Core prototype (7.8.2 parity backlog open)
 - [ ] M01.1 — Reactive protocol and subscription conformance
+  - [x] M01.1.1 — [Separate isStopped and closed](docs/M01.1.1-subscriber-lifecycle.md)
   - [x] M01.1.2 — [Complete TeardownLogic](docs/M01.1.2-teardown-logic.md)
   - [x] M01.1.3 — [Subscription ownership, add/remove](docs/M01.1.3-subscription-ownership.md)
   - [x] M01.1.4 — [Aggregated UnsubscriptionError](docs/M01.1.4-unsubscription-error.md)

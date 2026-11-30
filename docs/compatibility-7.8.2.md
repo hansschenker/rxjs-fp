@@ -28,8 +28,8 @@ M01 is a working functional kernel, not yet proven 7.8.2-equivalent. The followi
 | --- | --- | --- |
 | take count | M01.1.7 implements the tagged comparisons and shared EMPTY; no integer validation | Locally verified; installed-package differential verification remains open |
 | take reentrancy | M01.1.7 delivers final next before completion and teardown; preserves reentrant count/error behavior | Locally verified against tagged source and tests; broader Subscriber conformance remains open |
-| Subscription | All teardown forms, add/remove, initial teardown, managed parentage, EMPTY_SUBSCRIPTION and aggregated UnsubscriptionError implemented; function-valued closed remains | Preserve physical closed state; verify functional representation and full parity |
-| Subscriber | Consumer and operator error boundaries separated; global config, timeout provider, stopped notification hooks and deprecated flags implemented; logical closure still conflates stopped/closed | Preserve isStopped vs closed timing; integrate legacy error contexts into future Subject operations and verify full parity |
+| Subscription | All teardown forms, add/remove, initial teardown, managed parentage, EMPTY_SUBSCRIPTION and aggregated UnsubscriptionError implemented; closed() exposes physical closure | Verify functional representation and full parity |
+| Subscriber | Consumer and operator error boundaries separated; global config, timeout provider, stopped notification hooks and deprecated flags implemented; independent isStopped() and closed() accessors | Verify functional lifecycle representation, integrate legacy error contexts into future Subject operations and verify full parity |
 | Observable | Callable producer; standalone subscribe with deprecated positional overloads; functional forEach and toPromise with configured/explicit Promise constructors | Preserve create, lift functionality, pipe, remaining instance adapters and structural subscriber interoperability; document functional equivalents |
 | of | Basic synchronous values | Preserve deprecated scheduler arguments and tagged overloads |
 | Verification | Local contract tests | Add differential tests against exact RxJS 7.8.2; port relevant tagged tests |
@@ -37,7 +37,7 @@ M01 is a working functional kernel, not yet proven 7.8.2-equivalent. The followi
 ## M01.1 submilestones
 
 - [x] M01.1.2 — Complete TeardownLogic ([specification and verification](M01.1.2-teardown-logic.md))
-- [ ] M01.1.1 — Separate isStopped and closed
+- [x] M01.1.1 — Separate isStopped and closed ([specification and verification](M01.1.1-subscriber-lifecycle.md))
 - [x] M01.1.3 — Subscription ownership, add/remove and parentage ([specification and verification](M01.1.3-subscription-ownership.md))
 - [x] M01.1.4 — Aggregated UnsubscriptionError ([specification and verification](M01.1.4-unsubscription-error.md))
 - [x] M01.1.5 — Separate consumer and operator error handling ([specification and verification](M01.1.5-error-boundaries.md))

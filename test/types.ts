@@ -119,3 +119,13 @@ keepNumbers(of('a'));
 // @ts-expect-error: take preserves the source value type.
 const wrongTake: Observable<string> = take(1)(source);
 void wrongTake;
+
+// M01.1.1: independent read-only lifecycle accessors.
+const stoppedState: boolean = numeric.isStopped();
+const physicalState: boolean = numeric.closed();
+const ownedResource: Subscription = numeric;
+void [stoppedState, physicalState, ownedResource];
+// @ts-expect-error: a plain subscription does not have a signal-stopped state.
+owned.isStopped();
+// @ts-expect-error: the lifecycle accessor is read-only.
+numeric.isStopped = () => false;
