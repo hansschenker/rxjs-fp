@@ -1,6 +1,10 @@
 import { UnsubscriptionError, createUnsubscriptionError } from './unsubscription-error.js';
 import { config } from './config.js';
-import type { ObservableNotification } from './config.js';
+import type { ObservableNotification } from './notification.js';
+import { nextNotification, errorNotification, COMPLETE_NOTIFICATION } from './notification.js';
+import { mapStep, takeStep } from './behavior.js';
+import type { OperatorStep } from './behavior.js';
+import { createInterpreter } from './interpreter.js';
 import { captureError, errorContext, reportUnhandledError } from './error-context.js';
 import { timeoutProvider } from './timeout-provider.js';
 import type { UnaryFunction } from './pipe.js';
@@ -46,7 +50,6 @@ const handleUnhandledError = (error: unknown, report: ErrorReporter): void => {
   else report(error);
 };
 
-const completeNotification = { kind: 'C' as const, value: undefined, error: undefined };
 const handleStoppedNotification = <T>(notification: ObservableNotification<T>, subscriber: Subscriber<T>): void => {
   const { onStoppedNotification } = config;
   if (onStoppedNotification) timeoutProvider.setTimeout(() => onStoppedNotification(notification, subscriber));
@@ -229,18 +232,18 @@ const createProtocolSubscriber = <T>(
     unsubscribe,
     next: (value: T) => {
       if (state.stopped) {
-        const notification = { kind: 'N' as const, value, error: undefined };
+        const notification = nextNotification(value);
         handleStoppedNotification(notification, subscriber);
       } else destination?.next(value);
     },
     error: (error: unknown) => {
       if (state.stopped) {
-        const notification = { kind: 'E' as const, value: undefined, error };
+        const notification = errorNotification(error);
         handleStoppedNotification(notification, subscriber);
       } else terminate(() => destination?.error(error));
     },
     complete: () => {
-      if (state.stopped) handleStoppedNotification(completeNotification, subscriber);
+      if (state.stopped) handleStoppedNotification(COMPLETE_NOTIFICATION, subscriber);
       else terminate(() => destination?.complete());
     }
   }) as Subscriber<T>;
@@ -251,7 +254,7 @@ const createProtocolSubscriber = <T>(
 
 // Capture the native bind to avoid observer functions overriding their own bind property.
 const bind = Function.prototype.bind;
-const createSafeSubscriber = <T>(
+export const createSafeSubscriber = <T>(
   observer: Partial<Observer<T>>,
   parent: Subscription | undefined,
   onUnhandledError: ErrorReporter | undefined,
@@ -279,6 +282,15 @@ export const createSubscriber = <T>(
   parent?: Subscription,
   onUnhandledError?: ErrorReporter
 ): Subscriber<T> => createSafeSubscriber(observer, parent, onUnhandledError, true);
+
+/** Internal raw protocol subscriber, used by the compatibility constructor. */
+export const createRawSubscriber = <T>(destination?: Observer<T>): Subscriber<T> => {
+  const parent = isManagedSubscription(destination) ? destination : undefined;
+  const observer: Observer<T> = destination ?? {
+    next: () => {}, error: error => { throw error; }, complete: () => {}
+  };
+  return createProtocolSubscriber(observer, resolveReporter(parent), parent);
+};
 
 /** Identity forwarding requires matching value types; transforming operators supply onNext. */
 export function createOperatorSubscriber<T>(
@@ -376,29 +388,43 @@ export const of = <T>(...values: T[]): Observable<T> => subscriber => {
   subscriber.complete();
 };
 
-export const map = <T, R>(project: (value: T, index: number) => R): Operator<T, R> =>
-  source => downstream => {
-    let index = 0;
-    connect(source, createOperatorSubscriber<T, R>(downstream, value => {
-      downstream.next(project(value, index++));
-    }));
-  };
+/** Connect a pure policy to the existing protocol and ownership machinery. */
+const createStepOperator = <S, I, O>(
+  initial: S,
+  step: OperatorStep<S, I, O>,
+  project?: (value: I, index: number) => O
+): Operator<I, O> => source => downstream => {
+  const execution = createInterpreter(initial, step, {
+    next: downstream.next,
+    error: downstream.error,
+    complete: downstream.complete,
+    ...(project ? { project } : {})
+  });
+  const upstream = createProtocolSubscriber<I>({
+    // Preserve OperatorSubscriber's next-override exception boundary.
+    next: value => {
+      try { execution.dispatch(nextNotification(value)); }
+      catch (error) { downstream.error(error); }
+    },
+    // Default terminal forwarding has no extra catch boundary in 7.8.2.
+    error: error => execution.dispatch(errorNotification(error)),
+    complete: () => execution.dispatch(COMPLETE_NOTIFICATION)
+  }, downstream.reportUnhandledError, downstream);
+  connect(source, upstream);
+};
+
+export function map<T, R>(project: (value: T, index: number) => R): Operator<T, R>;
+/** @deprecated Retain the 7.8.2 thisArg overload. Prefer a closure. */
+export function map<T, R, A>(project: (this: A, value: T, index: number) => R, thisArg: A): Operator<T, R>;
+export function map<T, R>(project: (value: T, index: number) => R, thisArg?: unknown): Operator<T, R> {
+  return createStepOperator(0, mapStep<T, R>, (value, index) => project.call(thisArg, value, index));
+}
 
 /** Preserve generic composition and the explicit RxJS 7.8.2 type argument. */
 export function take(count: number): <T>(source: Observable<T>) => Observable<T>;
 export function take<T>(count: number): Operator<T, T>;
 export function take(count: number) {
   if (count <= 0) return <T>(_source: Observable<T>): Observable<T> => EMPTY;
-
-  return <T>(source: Observable<T>): Observable<T> => downstream => {
-    let seen = 0;
-    connect(source, createOperatorSubscriber<T>(downstream, value => {
-      if (++seen <= count) {
-        downstream.next(value);
-        // Reentrant emissions can increment seen during next().
-        if (count <= seen) downstream.complete();
-      }
-    }));
-  };
+  const step = takeStep(count);
+  return <T>(source: Observable<T>): Observable<T> => createStepOperator(0, step<T>)(source);
 }
-

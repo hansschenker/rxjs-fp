@@ -1,9 +1,7 @@
 import type { Subscriber } from './core.js';
 
-export type NextNotification<T> = { kind: 'N'; value: T };
-export type ErrorNotification = { kind: 'E'; error: unknown };
-export type CompleteNotification = { kind: 'C' };
-export type ObservableNotification<T> = NextNotification<T> | ErrorNotification | CompleteNotification;
+import type { ObservableNotification } from './notification.js';
+export type { NextNotification, ErrorNotification, CompleteNotification, ObservableNotification } from './notification.js';
 
 export type GlobalConfig = {
   onUnhandledError: ((error: unknown) => void) | null;
