@@ -1,6 +1,6 @@
 # M01 — Functional Observable Core
 
-> Compatibility status: completed prototype, not yet 7.8.2-conformant. The [fixed compatibility policy](compatibility-7.8.2.md) supersedes any earlier decision to exclude deprecated features or introduce incompatible behavior.
+> Compatibility status: completed functional core with 28 passing exact-reference differential scenarios; full RxJS 7.8.2 API and behavioral conformance remain ongoing. The [fixed compatibility policy](compatibility-7.8.2.md) supersedes any earlier decision to exclude deprecated features or introduce incompatible behavior.
 
 ## Intuition
 
@@ -53,13 +53,13 @@ subscribe(result$, { next: console.log, complete: () => console.log('Complete') 
 
 ## Verification
 
-M01 uses strict TypeScript 5.8.3 and Node.js 22's built-in test runner. Run npm install and npm test. The initial local verification passed 15 runtime tests and four negative compile-time checks in test/types.ts. Tests include lazy execution, repeated subscriptions, synchronous and asynchronous cancellation, terminal exclusivity, reentrancy, error isolation, detachable and late finalizers, closed parents and per-subscription index state.
+M01 uses strict TypeScript 5.8.3 and Node.js 22's built-in test runner. Run npm install and npm test. M01.1.8 adds 28 shared trace scenarios and a mandatory exact RxJS 7.8.2 differential runner. npm run test:unit passes all 149 local regression and trace tests; [GitHub Actions](https://github.com/hansschenker/rxjs-fp/actions/runs/46409474300) installed the exact reference and passed 28/28 differential comparisons, yielding 177 passing runtime tests. See [differential verification](M01.1.8-differential-verification.md). The initial local verification passed 15 runtime tests and four negative compile-time checks in test/types.ts. Tests include lazy execution, repeated subscriptions, synchronous and asynchronous cancellation, terminal exclusivity, reentrancy, error isolation, detachable and late finalizers, closed parents and per-subscription index state.
 
 ## Decisions and limitations
 
 - Functional API architecture; preserve 7.8.2 feature semantics through documented class-free equivalents or adapters.
 - Private mutable closure state is necessary for resource management; public composition remains functional.
 - Native JS collections and errors are used; no class declarations, inheritance or runtime dependencies.
-- No package publication, automated CI, scheduler abstraction, subjects, full source interoperability, full variadic composition, or exhaustive RxJS parity yet.
+- No package publication, scheduler abstraction, subjects, full source interoperability, full variadic composition, or exhaustive RxJS parity yet.
 - The parent link is designed for cooperative cancellation; deep subscription chains and higher-order operators need further stress tests.
 - M02 implements the single typed variadic pipe() primitive; flow() and compose() are not separate public APIs. Subsequent milestones broaden source, operator, concurrency and sharing policies.

@@ -22,17 +22,17 @@ The tagged implementation, public API/types and tests are the reference, not the
 
 ## M01 compatibility backlog
 
-M01 is a working functional kernel, not yet proven 7.8.2-equivalent. The following known divergences must be resolved or explicitly recorded as representation-only adaptations:
+M01 is a working functional kernel with 28 passing differential scenarios against the exact RxJS 7.8.2 package; full API and universal behavior equivalence are not claimed. The following known divergences must be resolved or explicitly recorded as representation-only adaptations:
 
 | Area | M01 prototype | 7.8.2 requirement |
 | --- | --- | --- |
-| take count | M01.1.7 implements the tagged comparisons and shared EMPTY; no integer validation | Locally verified; installed-package differential verification remains open |
-| take reentrancy | M01.1.7 delivers final next before completion and teardown; preserves reentrant count/error behavior | Locally verified against tagged source and tests; broader Subscriber conformance remains open |
+| take count | M01.1.7 implements the tagged comparisons and shared EMPTY; no integer validation | Locally and differentially verified for covered cases; extend coverage as needed |
+| take reentrancy | M01.1.7 delivers final next before completion and teardown; preserves reentrant count/error behavior | Locally and differentially verified for covered cases; broader Subscriber/API conformance remains open |
 | Subscription | All teardown forms, add/remove, initial teardown, managed parentage, EMPTY_SUBSCRIPTION and aggregated UnsubscriptionError implemented; closed() exposes physical closure | Verify functional representation and full parity |
 | Subscriber | Consumer and operator error boundaries separated; global config, timeout provider, stopped notification hooks and deprecated flags implemented; independent isStopped() and closed() accessors | Verify functional lifecycle representation, integrate legacy error contexts into future Subject operations and verify full parity |
 | Observable | Callable producer; standalone subscribe with deprecated positional overloads; functional forEach and toPromise with configured/explicit Promise constructors | Preserve create, lift functionality, pipe, remaining instance adapters and structural subscriber interoperability; document functional equivalents |
 | of | Basic synchronous values | Preserve deprecated scheduler arguments and tagged overloads |
-| Verification | Local contract tests | Add differential tests against exact RxJS 7.8.2; port relevant tagged tests |
+| Verification | 149 regression/trace tests and 28 installed-reference comparisons pass in [CI](https://github.com/hansschenker/rxjs-fp/actions/runs/46409474300) | Extend differential coverage and port further tagged tests as new APIs are implemented |
 
 ## M01.1 submilestones
 
@@ -43,7 +43,7 @@ M01 is a working functional kernel, not yet proven 7.8.2-equivalent. The followi
 - [x] M01.1.5 — Separate consumer and operator error handling ([specification and verification](M01.1.5-error-boundaries.md))
 - [x] M01.1.6 — Deprecated configuration behavior ([specification and verification](M01.1.6-configuration.md))
 - [x] M01.1.7 — take execution order and count semantics ([specification and verification](M01.1.7-take-semantics.md))
-- [ ] M01.1.8 — Differential verification against RxJS 7.8.2
+- [x] M01.1.8 — Differential verification against RxJS 7.8.2 ([harness and verification evidence](M01.1.8-differential-verification.md); 28/28 comparisons pass)
 
 ## M02 — Typed composition
 
