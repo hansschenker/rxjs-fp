@@ -1,12 +1,10 @@
 import { performance } from 'node:perf_hooks';
-import { pathToFileURL } from 'node:url';
+import { pathToFileURL, fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
-import * as fp from '../dist/index.js';
 
 const require = createRequire(import.meta.url);
-assert.equal(require('rxjs/package.json').version, '7.8.2');
-const rx = require('rxjs');
 const adaptFP = library => ({
   subscription: library.createSubscription,
   subscribe: library.subscribe,
@@ -17,12 +15,6 @@ const adaptRx = library => ({
   subscribe: (source, observer) => source.subscribe(observer),
   of: library.of, map: library.map, take: library.take, pipe: library.pipe
 });
-const engines = [
-  { name: 'current', api: adaptFP(fp) },
-  ...(process.env.BENCH_BASELINE ? [{ name: 'base', api: adaptFP(await import(pathToFileURL(process.env.BENCH_BASELINE).href)) }] : []),
-  { name: 'rxjs-7.8.2', api: adaptRx(rx) }
-];
-
 const isClosed = s => typeof s.closed === 'function' ? s.closed() : s.closed;
 const noop = () => {};
 const cases = [
@@ -45,7 +37,6 @@ const cases = [
 ];
 
 const median = xs => [...xs].sort((a,b)=>a-b)[Math.floor(xs.length/2)];
-const rounds = 7;
 const measure = (run, count, expected) => {
   global.gc?.();
   const start=performance.now();
@@ -54,25 +45,49 @@ const measure = (run, count, expected) => {
   assert.equal(checksum, count*expected, 'benchmark workload changed behavior');
   return duration*1e6/count; // ns per workload iteration, not per emitted value
 };
-const results=[];
-for(const item of cases){
-  const samples = engines.map(e=>({name:e.name,run:item.prepare(e.api),times:[]}));
-  for(const s of samples)for(let warm=0;warm<3;warm++)measure(s.run,item.count,item.expected);
-  // Rotate measurement order within one process and runner, rather than comparing machines.
+const worker = async engine => {
+  let api;
+  if(engine==='rxjs-7.8.2'){
+    assert.equal(require('rxjs/package.json').version, '7.8.2');
+    api=adaptRx(require('rxjs'));
+  } else {
+    api=adaptFP(engine==='base'
+      ? await import(pathToFileURL(process.env.BENCH_BASELINE).href)
+      : await import('../dist/index.js'));
+  }
+  const results={};
+  for(const item of cases){
+    const run=item.prepare(api);
+    for(let warm=0;warm<4;warm++)measure(run,item.count,item.expected);
+    results[item.name]=Array.from({length:3},()=>measure(run,item.count,item.expected));
+  }
+  console.log(JSON.stringify(results));
+};
+
+if(process.argv[2]==='--worker'){
+  await worker(process.argv[3]);
+} else {
+  const engines=['current',...(process.env.BENCH_BASELINE?['base']:[]),'rxjs-7.8.2'];
+  const samples=Object.fromEntries(engines.map(e=>[e,Object.fromEntries(cases.map(c=>[c.name,[]]))]));
+  const rounds=3;
+  // Isolate JIT feedback, caches and heap per implementation. Rotate process order per round.
   for(let round=0;round<rounds;round++){
-    for(let j=0;j<samples.length;j++){
-      const s=samples[(j+round)%samples.length];
-      s.times.push(measure(s.run,item.count,item.expected));
+    for(let j=0;j<engines.length;j++){
+      const engine=engines[(j+round)%engines.length];
+      const result=spawnSync(process.execPath,['--expose-gc',fileURLToPath(import.meta.url),'--worker',engine],{encoding:'utf8',timeout:90000});
+      if(result.error||result.status!==0)throw new Error(`Benchmark worker ${engine} failed: ${result.error??result.stderr}`);
+      const measured=JSON.parse(result.stdout);
+      for(const item of cases)samples[engine][item.name].push(...measured[item.name]);
     }
   }
-  const medians=Object.fromEntries(samples.map(s=>[s.name,Math.round(median(s.times))]));
-  const ratio=medians.base ? medians.current/medians.base : null;
-  results.push({case:item.name,iterations:item.count,ns:medians,ratio:ratio===null?null:Number(ratio.toFixed(3))});
-}
-console.log(JSON.stringify({node:process.version,base:process.env.BENCH_BASE_SHA??null,rounds,results},null,2));
-if(process.env.BENCH_BASELINE){
-  // Intentionally conservative initial gate: relative and absolute thresholds, not wall-clock SLAs.
-  // Calibrate using repeated CI runs; keep all measurements visible even when the gate passes.
-  const regressions=results.filter(r=>r.ratio>1.75 && r.ns.current-r.ns.base>150);
-  if(regressions.length){console.error('Subscription-cost regression (>75% and >150 ns/iteration):',regressions);process.exitCode=1;}
+  const results=cases.map(item=>{
+    const medians=Object.fromEntries(engines.map(e=>[e,Math.round(median(samples[e][item.name]))]));
+    const ratio=medians.base?medians.current/medians.base:null;
+    return {case:item.name,iterations:item.count,ns:medians,ratio:ratio===null?null:Number(ratio.toFixed(3))};
+  });
+  console.log(JSON.stringify({node:process.version,base:process.env.BENCH_BASE_SHA??null,processRounds:rounds,samplesPerEngine:rounds*3,results},null,2));
+  if(process.env.BENCH_BASELINE){
+    const regressions=results.filter(r=>r.ratio>1.75 && r.ns.current-r.ns.base>150);
+    if(regressions.length){console.error('Subscription-cost regression (>75% and >150 ns/iteration):',regressions);process.exitCode=1;}
+  }
 }
