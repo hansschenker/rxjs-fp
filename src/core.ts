@@ -326,10 +326,13 @@ export function subscribe<T>(
   return connect(source, createSafeSubscriber(observer, undefined, undefined, false));
 }
 
-// Three small reference functions demonstrate the M01 execution contract.
+// The synchronous empty source is shared, as in RxJS 7.8.2.
+export const EMPTY: Observable<never> = subscriber => subscriber.complete();
+
+// Small reference functions demonstrate the M01 execution contract.
 export const of = <T>(...values: T[]): Observable<T> => subscriber => {
   for (const value of values) {
-    if (subscriber.closed()) return;
+    if (subscriber.closed()) break;
     subscriber.next(value);
   }
   subscriber.complete();
@@ -343,24 +346,23 @@ export const map = <T, R>(project: (value: T, index: number) => R): Operator<T, 
     }));
   };
 
-export const take = (count: number) => {
-  if (!Number.isSafeInteger(count) || count < 0) {
-    throw new RangeError('take count must be a nonnegative safe integer');
-  }
+/** Preserve generic composition and the explicit RxJS 7.8.2 type argument. */
+export function take(count: number): <T>(source: Observable<T>) => Observable<T>;
+export function take<T>(count: number): Operator<T, T>;
+export function take(count: number) {
+  if (count <= 0) return <T>(_source: Observable<T>): Observable<T> => EMPTY;
+
   return <T>(source: Observable<T>): Observable<T> => downstream => {
-    if (count === 0) { downstream.complete(); return; }
     let seen = 0;
-    const upstream = createOperatorSubscriber<T>(downstream, value => {
-      if (++seen === count) {
-        // Close before the last next: reentrant producers cannot overrun take.
-        upstream.unsubscribe();
+    connect(source, createOperatorSubscriber<T>(downstream, value => {
+      if (++seen <= count) {
         downstream.next(value);
-        downstream.complete();
-      } else downstream.next(value);
-    });
-    connect(source, upstream);
+        // Reentrant emissions can increment seen during next().
+        if (count <= seen) downstream.complete();
+      }
+    }));
   };
-};
+}
 
 export const composeOperators = <A, B, C>(
   first: Operator<A, B>, second: Operator<B, C>

@@ -30,7 +30,7 @@ test('of, map, take and typed composition cancel synchronous work', () => {
 
 test('take(0) does not connect', () => {
   assert.deepEqual(collect(take(0)(() => { assert.fail('connected'); })).signals, ['complete']);
-  for (const n of [-1, 0.5, NaN, Infinity]) assert.throws(() => take(n), RangeError);
+  assert.deepEqual(collect(take(-1)(() => { assert.fail('connected'); })).signals, ['complete']);
 });
 
 test('late teardown runs once after synchronous completion', () => {
@@ -126,14 +126,14 @@ test('unsubscribe cancels scheduled work without complete', async () => {
   assert.equal(cleaned, 1);
 });
 
-test('take closes upstream before reentrant last-value delivery', () => {
+test('take suppresses reentrant extra values but preserves upstream projection order', () => {
   let emitter;
   const seen = [];
   const result = take(1)(map(n => { seen.push(n); return n; })(s => { emitter = s; }));
   const values = [];
   const sub = subscribe(result, { next: n => { values.push(n); emitter.next(2); }, complete: () => values.push('complete') });
   emitter.next(1);
-  assert.deepEqual(seen, [1]);
+  assert.deepEqual(seen, [1, 2]);
   assert.deepEqual(values, [1, 'complete']);
   assert.equal(sub.closed(), true);
 });

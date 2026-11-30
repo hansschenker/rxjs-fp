@@ -41,7 +41,7 @@ npm install
 npm test
 ```
 
-The tests use Node's built-in test runner and strict TypeScript compile-time assertions. M01.1.2 adds eight teardown tests; M01.1.3 adds 15 subscription ownership tests; M01.1.4 adds 15 error-aggregation tests; M01.1.5 adds 15 error-boundary tests; M01.1.6 adds 21 configuration tests (89 total runtime tests). M01 includes reference implementations of of, map, take and binary composition to demonstrate the execution contract, not to claim the full RxJS API.
+The tests use Node's built-in test runner and strict TypeScript compile-time assertions. M01.1.2 adds eight teardown tests; M01.1.3 adds 15 subscription ownership tests; M01.1.4 adds 15 error-aggregation tests; M01.1.5 adds 15 error-boundary tests; M01.1.6 adds 21 configuration tests; M01.1.7 adds 18 take regression tests (107 total runtime tests). M01 includes reference implementations of of, map, take and binary composition to demonstrate the execution contract, not to claim the full RxJS API.
 
 See [M01 specification](docs/M01-core.md) and [contributors](CONTRIBUTORS.md).
 
@@ -54,6 +54,7 @@ See [M01 specification](docs/M01-core.md) and [contributors](CONTRIBUTORS.md).
   - [x] M01.1.4 — [Aggregated UnsubscriptionError](docs/M01.1.4-unsubscription-error.md)
   - [x] M01.1.5 — [Consumer and operator error handling](docs/M01.1.5-error-boundaries.md)
   - [x] M01.1.6 — [Deprecated configuration behavior](docs/M01.1.6-configuration.md)
+  - [x] M01.1.7 — [Correct take() semantics](docs/M01.1.7-take-semantics.md)
 - [ ] M02 — Typed variadic pipe() (no flow() or compose())
 - [ ] M03 — Sources
 - [ ] M04 — Value algebra

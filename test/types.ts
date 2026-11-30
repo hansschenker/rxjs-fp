@@ -103,3 +103,19 @@ config.onUnhandledError = 1;
 config.Promise = {};
 // @ts-expect-error: a positional next callback must accept the source type.
 subscribe(of(1), (s: string) => s.toUpperCase(), null, null);
+
+// M01.1.7: EMPTY covariance, polymorphic take and explicit type arguments.
+import { EMPTY } from '../src/index.js';
+const emptyNumber: Observable<number> = EMPTY;
+const keepTwo = take(2);
+const keepNumbers: Operator<number, number> = take<number>(2);
+const keptStrings: Observable<string> = keepTwo(of('a', 'b'));
+const keptNumbers: Observable<number> = keepTwo(source);
+void [emptyNumber, keepNumbers, keptStrings, keptNumbers];
+// @ts-expect-error: runtime coercion does not change the public number signature.
+take('2');
+// @ts-expect-error: explicit type argument constrains the input.
+keepNumbers(of('a'));
+// @ts-expect-error: take preserves the source value type.
+const wrongTake: Observable<string> = take(1)(source);
+void wrongTake;

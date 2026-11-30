@@ -26,8 +26,8 @@ M01 is a working functional kernel, not yet proven 7.8.2-equivalent. The followi
 
 | Area | M01 prototype | 7.8.2 requirement |
 | --- | --- | --- |
-| take count | Rejects negative, fractional, NaN and infinite counts | Match tagged take implementation, including nonpositive counts completing without subscribing; test unusual counts and reentrancy |
-| take reentrancy | Unsubscribes upstream before final delivery | Preserve tagged behavior and ordering, including teardown timing |
+| take count | M01.1.7 implements the tagged comparisons and shared EMPTY; no integer validation | Locally verified; installed-package differential verification remains open |
+| take reentrancy | M01.1.7 delivers final next before completion and teardown; preserves reentrant count/error behavior | Locally verified against tagged source and tests; broader Subscriber conformance remains open |
 | Subscription | All teardown forms, add/remove, initial teardown, managed parentage, EMPTY_SUBSCRIPTION and aggregated UnsubscriptionError implemented; function-valued closed remains | Preserve physical closed state; verify functional representation and full parity |
 | Subscriber | Consumer and operator error boundaries separated; global config, timeout provider, stopped notification hooks and deprecated flags implemented; logical closure still conflates stopped/closed | Preserve isStopped vs closed timing; integrate legacy error contexts into future Subject operations and verify full parity |
 | Observable | Callable producer; standalone subscribe with deprecated positional overloads; functional forEach and toPromise with configured/explicit Promise constructors | Preserve create, lift functionality, pipe, remaining instance adapters and structural subscriber interoperability; document functional equivalents |
@@ -42,7 +42,7 @@ M01 is a working functional kernel, not yet proven 7.8.2-equivalent. The followi
 - [x] M01.1.4 — Aggregated UnsubscriptionError ([specification and verification](M01.1.4-unsubscription-error.md))
 - [x] M01.1.5 — Separate consumer and operator error handling ([specification and verification](M01.1.5-error-boundaries.md))
 - [x] M01.1.6 — Deprecated configuration behavior ([specification and verification](M01.1.6-configuration.md))
-- [ ] M01.1.7 — take execution order and count semantics
+- [x] M01.1.7 — take execution order and count semantics ([specification and verification](M01.1.7-take-semantics.md))
 - [ ] M01.1.8 — Differential verification against RxJS 7.8.2
 
 ## M02 — Typed composition
