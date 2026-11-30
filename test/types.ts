@@ -79,3 +79,27 @@ subscribe(of(1), forward);
 createOperatorSubscriber<string, number>(numeric);
 // @ts-expect-error: a prepared string subscriber cannot receive a number source.
 subscribe(of(1), transformed);
+
+// M01.1.6: configuration, notification narrowing and deprecated overloads.
+import { config, forEach, toPromise } from '../src/index.js';
+import type { GlobalConfig, ObservableNotification } from '../src/index.js';
+const settings: GlobalConfig = config;
+settings.Promise = Promise;
+settings.Promise = undefined;
+settings.onStoppedNotification = (notification, subscriber) => {
+  const signal: ObservableNotification<unknown> = notification;
+  if (signal.kind === 'N') { const value: unknown = signal.value; void value; }
+  subscriber.unsubscribe();
+};
+subscribe(of(1), n => n.toFixed(), null, () => {});
+const last: Promise<number | undefined> = toPromise(of(1), Promise);
+const each: Promise<void> = forEach(of(1), n => n.toFixed());
+void [last, each];
+// @ts-expect-error: flags are boolean.
+config.useDeprecatedNextContext = 'true';
+// @ts-expect-error: handler must be a function or null.
+config.onUnhandledError = 1;
+// @ts-expect-error: the Promise option must be a constructor.
+config.Promise = {};
+// @ts-expect-error: a positional next callback must accept the source type.
+subscribe(of(1), (s: string) => s.toUpperCase(), null, null);

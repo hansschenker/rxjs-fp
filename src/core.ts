@@ -1,4 +1,8 @@
 import { UnsubscriptionError, createUnsubscriptionError } from './unsubscription-error.js';
+import { config } from './config.js';
+import type { ObservableNotification } from './config.js';
+import { captureError, errorContext, reportUnhandledError } from './error-context.js';
+import { timeoutProvider } from './timeout-provider.js';
 
 export type Unsubscribable = Readonly<{
   unsubscribe: () => void;
@@ -27,28 +31,37 @@ export type Subscriber<T> = Observer<T> & Subscription;
 export type Observable<T> = (subscriber: Subscriber<T>) => TeardownLogic;
 export type Operator<A, B> = (source: Observable<A>) => Observable<B>;
 
-export const defaultErrorReporter: ErrorReporter = error => {
-  setTimeout(() => { throw error; }, 0);
+export const defaultErrorReporter: ErrorReporter = reportUnhandledError;
+
+// The prototype reporter override remains available; global config is the default.
+const scheduleReporter = (handler?: ErrorReporter): ErrorReporter =>
+  handler ? error => { timeoutProvider.setTimeout(() => handler(error)); } : defaultErrorReporter;
+
+const handleUnhandledError = (error: unknown, report: ErrorReporter): void => {
+  if (config.useDeprecatedSynchronousErrorHandling) captureError(error);
+  else report(error);
 };
 
-// The optional reporter is a provisional injection point, but always runs on a new task.
-const scheduleReporter = (handler?: ErrorReporter): ErrorReporter =>
-  handler ? error => { setTimeout(() => handler(error), 0); } : defaultErrorReporter;
+const completeNotification = { kind: 'C' as const, value: undefined, error: undefined };
+const handleStoppedNotification = <T>(notification: ObservableNotification<T>, subscriber: Subscriber<T>): void => {
+  const { onStoppedNotification } = config;
+  if (onStoppedNotification) timeoutProvider.setTimeout(() => onStoppedNotification(notification, subscriber));
+};
 
 const createConsumerObserver = <T>(observer: Partial<Observer<T>>, report: ErrorReporter): Observer<T> => ({
   next: value => {
     if (observer.next) {
-      try { observer.next(value); } catch (error) { report(error); }
+      try { observer.next(value); } catch (error) { handleUnhandledError(error, report); }
     }
   },
   error: error => {
     if (observer.error) {
-      try { observer.error(error); } catch (failure) { report(failure); }
-    } else report(error);
+      try { observer.error(error); } catch (failure) { handleUnhandledError(failure, report); }
+    } else handleUnhandledError(error, report);
   },
   complete: () => {
     if (observer.complete) {
-      try { observer.complete(); } catch (error) { report(error); }
+      try { observer.complete(); } catch (error) { handleUnhandledError(error, report); }
     }
   }
 });
@@ -169,7 +182,6 @@ const createProtocolSubscriber = <T>(
     onFinalize?.();
   };
   const terminate = (signal: () => void): void => {
-    if (closed()) return;
     stopped = true;
     try { signal(); }
     finally { subscriber.unsubscribe(); }
@@ -177,13 +189,50 @@ const createProtocolSubscriber = <T>(
   // Preserve the managed record's identity; install all handlers before linking.
   const subscriber: Subscriber<T> = Object.assign(subscription, {
     closed, unsubscribe,
-    next: (value: T) => { if (!closed()) destination?.next(value); },
-    error: (error: unknown) => terminate(() => destination?.error(error)),
-    complete: () => terminate(() => destination?.complete())
+    next: (value: T) => {
+      if (closed()) {
+        const notification = { kind: 'N' as const, value, error: undefined };
+        handleStoppedNotification(notification, subscriber);
+      } else destination?.next(value);
+    },
+    error: (error: unknown) => {
+      if (closed()) {
+        const notification = { kind: 'E' as const, value: undefined, error };
+        handleStoppedNotification(notification, subscriber);
+      } else terminate(() => destination?.error(error));
+    },
+    complete: () => {
+      if (closed()) handleStoppedNotification(completeNotification, subscriber);
+      else terminate(() => destination?.complete());
+    }
   });
   managedSubscribers.add(subscriber);
   parent?.add(subscriber);
   return subscriber;
+};
+
+// Capture the native bind to avoid observer functions overriding their own bind property.
+const bind = Function.prototype.bind;
+const createSafeSubscriber = <T>(
+  observer: Partial<Observer<T>>,
+  parent: Subscription | undefined,
+  onUnhandledError: ErrorReporter | undefined,
+  useObserverContext: boolean
+): Subscriber<T> => {
+  const report = resolveReporter(parent, onUnhandledError);
+  if (config.useDeprecatedNextContext && useObserverContext) {
+    const context = Object.create(observer) as Unsubscribable;
+    const bound: Partial<Observer<T>> = {
+      ...(observer.next ? { next: bind.call(observer.next, context) as Observer<T>['next'] } : {}),
+      ...(observer.error ? { error: bind.call(observer.error, context) as Observer<T>['error'] } : {}),
+      ...(observer.complete ? { complete: bind.call(observer.complete, context) as Observer<T>['complete'] } : {})
+    };
+    const subscriber = createProtocolSubscriber(createConsumerObserver(bound, report), report);
+    Object.assign(context, { unsubscribe: subscriber.unsubscribe });
+    parent?.add(subscriber);
+    return subscriber;
+  }
+  return createProtocolSubscriber(createConsumerObserver(observer, report), report, parent);
 };
 
 /** Safe consumer entry point; preserve the prototype createSubscriber name. */
@@ -191,10 +240,7 @@ export const createSubscriber = <T>(
   observer: Partial<Observer<T>>,
   parent?: Subscription,
   onUnhandledError?: ErrorReporter
-): Subscriber<T> => {
-  const report = resolveReporter(parent, onUnhandledError);
-  return createProtocolSubscriber(createConsumerObserver(observer, report), report, parent);
-};
+): Subscriber<T> => createSafeSubscriber(observer, parent, onUnhandledError, true);
 
 /** Identity forwarding requires matching value types; transforming operators supply onNext. */
 export function createOperatorSubscriber<T>(
@@ -231,35 +277,54 @@ export function createOperatorSubscriber<T, R>(
 
 // An already prepared subscriber lets operators cancel synchronous sources.
 const connect = <T>(source: Observable<T>, subscriber: Subscriber<T>): Subscription => {
-  if (!subscriber.closed()) {
+  errorContext(() => {
+    if (subscriber.closed()) return;
     let teardown: TeardownLogic;
     try { teardown = source(subscriber); }
     catch (error) {
-      // Stopped subscribers ignore source errors by default, as in 7.8.2.
       subscriber.error(error);
-      return subscriber;
+      return;
     }
     // Late finalization is outside the producer error boundary, as in 7.8.2.
     subscriber.add(teardown);
-  }
+  });
   return subscriber;
 };
 
 /** An Observable is a lazy producer description, not a running subscription. */
 export const createObservable = <T>(producer: Observable<T>): Observable<T> => producer;
 
-export const subscribe = <T>(
+type NextHandler<T> = (value: T) => void;
+
+export function subscribe<T>(source: Observable<T>, observerOrNext?: Partial<Observer<T>> | NextHandler<T> | null): Subscription;
+/** @deprecated RxJS 7.8.2 positional callback overload. */
+export function subscribe<T>(source: Observable<T>, next?: NextHandler<T> | null, error?: ErrorReporter | null, complete?: (() => void) | null): Subscription;
+/** Functional prototype extension for parent ownership and test error reporting. */
+export function subscribe<T>(source: Observable<T>, observer: Partial<Observer<T>> | undefined, parent?: Subscription, onUnhandledError?: ErrorReporter): Subscription;
+export function subscribe<T>(
   source: Observable<T>,
-  observer: Partial<Observer<T>> = {},
-  parent?: Subscription,
-  onUnhandledError?: ErrorReporter
-): Subscription => {
-  // A prepared subscriber is already a protocol boundary; do not wrap it as a consumer.
-  const subscriber = !parent && !onUnhandledError && managedSubscribers.has(observer)
-    ? observer as Subscriber<T>
-    : createSubscriber(observer, parent, onUnhandledError);
-  return connect(source, subscriber);
-};
+  observerOrNext?: Partial<Observer<T>> | NextHandler<T> | null,
+  errorOrParent?: ErrorReporter | Subscription | null,
+  completeOrReporter?: (() => void) | ErrorReporter | null
+): Subscription {
+  const objectObserver = observerOrNext != null && typeof observerOrNext === 'object';
+  const parent = errorOrParent != null && typeof errorOrParent === 'object' ? errorOrParent : undefined;
+  if (objectObserver || parent) {
+    const observer = objectObserver ? observerOrNext : {};
+    const handler = completeOrReporter ?? undefined;
+    // A prepared subscriber is already a protocol boundary; do not wrap it as a consumer.
+    const subscriber = !parent && !handler && managedSubscribers.has(observer)
+      ? observer as Subscriber<T>
+      : createSafeSubscriber(observer, parent, handler, objectObserver);
+    return connect(source, subscriber);
+  }
+  const observer: Partial<Observer<T>> = {
+    ...(typeof observerOrNext === 'function' ? { next: observerOrNext } : {}),
+    ...(typeof errorOrParent === 'function' ? { error: errorOrParent } : {}),
+    ...(typeof completeOrReporter === 'function' ? { complete: completeOrReporter as () => void } : {})
+  };
+  return connect(source, createSafeSubscriber(observer, undefined, undefined, false));
+}
 
 // Three small reference functions demonstrate the M01 execution contract.
 export const of = <T>(...values: T[]): Observable<T> => subscriber => {
