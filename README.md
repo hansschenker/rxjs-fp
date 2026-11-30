@@ -43,9 +43,9 @@ npm test
 
 The tests use Node's built-in test runner and strict TypeScript compile-time assertions. M01.1.2 adds eight teardown tests; M01.1.3 adds 15 subscription ownership tests; M01.1.4 adds 15 error-aggregation tests; M01.1.5 adds 15 error-boundary tests; M01.1.6 adds 21 configuration tests; M01.1.7 adds 18 take regression tests; M01.1.1 adds 14 subscriber lifecycle tests (121 regression tests). M01.1.8 adds 28 shared trace scenarios, bringing the local unit/trace suite to 149 passing tests. M01 includes reference implementations of of, map, take and typed composition to demonstrate the execution contract, not to claim the full RxJS API.
 
-The exact rxjs@7.8.2 package is pinned as a development-only behavioral oracle. npm test includes the differential suite and fails if the package is missing or has the wrong version. npm run test:unit runs the local build, type checks and 149 regression/trace tests without the oracle; npm run test:differential runs the 28 side-by-side cases. The local npm registry was unavailable, but [GitHub Actions](https://github.com/hansschenker/rxjs-fp/actions/runs/46409474300) successfully installed the exact reference and passed all 28 differential cases (177 total runtime tests in CI, no failures or skips). See [differential verification](docs/M01.1.8-differential-verification.md).
+The exact rxjs@7.8.2 package is pinned as a development-only behavioral oracle. npm test includes the differential suite and fails if the package is missing or has the wrong version. npm run test:unit runs the local build, type checks and 159 regression/trace tests without the oracle; npm run test:differential runs the 38 side-by-side cases. The local npm registry was unavailable, but [GitHub Actions](https://github.com/hansschenker/rxjs-fp/actions/runs/46409474300) successfully installed the exact reference and passed all 28 differential cases (177 total runtime tests in CI, no failures or skips). See [differential verification](docs/M01.1.8-differential-verification.md).
 
-M02 introduces `pipe()` as the sole composition primitive, replacing the prototype binary helper. Run `npm run example:core` for a trace of expression construction, subscription, value delivery, cancellation and cleanup. See [M02](docs/M02-pipe.md).
+M02 introduces `pipe()` as the sole composition primitive, replacing the prototype binary helper. [M02 CI](https://github.com/hansschenker/rxjs-fp/actions/runs/46412034174) verified 159 regression/trace tests and 38 differential comparisons (197 total, zero failures/skips) with strict TypeScript 5.8.3. Run `npm run example:core` for a trace of expression construction, subscription, value delivery, cancellation and cleanup. See [M02](docs/M02-pipe.md).
 
 See [M01 specification](docs/M01-core.md) and [contributors](CONTRIBUTORS.md).
 
@@ -61,7 +61,7 @@ See [M01 specification](docs/M01-core.md) and [contributors](CONTRIBUTORS.md).
   - [x] M01.1.6 — [Deprecated configuration behavior](docs/M01.1.6-configuration.md)
   - [x] M01.1.7 — [Correct take() semantics](docs/M01.1.7-take-semantics.md)
   - [x] M01.1.8 — [Differential verification](docs/M01.1.8-differential-verification.md) (28/28 against installed RxJS 7.8.2)
-- [ ] M02 — [Typed variadic pipe()](docs/M02-pipe.md) (implementation and CI verification in progress)
+- [x] M02 — [Typed variadic pipe()](docs/M02-pipe.md) (197 runtime tests passed in CI)
 - [ ] M03 — Sources
 - [ ] M04 — Value algebra
 - [ ] M05 — Lifetime

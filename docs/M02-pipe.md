@@ -1,6 +1,6 @@
 # M02 — Typed variadic pipe()
 
-Status: implementation prepared; verification pending CI.
+Status: complete and verified in GitHub Actions, 30 November 2026.
 
 ## Intuition
 
@@ -43,7 +43,15 @@ Phase 1: pipe captures operators; applying transform wires the dataflow. No sour
 
 The M01.1.8 harness now includes ten M02 cases. The same independent traces run against RxJS FP and installed rxjs@7.8.2: identity, single function, heterogeneous order, long chains, ordinary exceptions, associativity, lazy composition with terminal/teardown ordering, independent executions, operator failure and explicit cancellation. The strict type assertions exercise normal and long chains, generic steps, dynamic unknown fallback and mismatches.
 
-Local isolated TypeScript 5.8.3 probes validate the overload/variadic-tail strategy; full repository build, tests and installed-package differential verification are required in CI before completion.
+Local isolated TypeScript 5.8.3 probes validated the overload/variadic-tail strategy. [GitHub Actions run 46412034174](https://github.com/hansschenker/rxjs-fp/actions/runs/46412034174) on implementation commit 3c41d805996dc026075c2b69b42eec980c44d746 passed the full repository build, strict typecheck (30 negative type assertions) and all runtime tests:
+
+| Suite | Passed | Failed | Skipped |
+| --- | ---: | ---: | ---: |
+| Regression and FP trace | 159 | 0 | 0 |
+| Exact RxJS 7.8.2 differential | 38 | 0 | 0 |
+| Total | 197 | 0 | 0 |
+
+The ten new scenarios pass both as explicit FP trace tests and differential comparisons. The workflow additionally runs the executable example. No RxJS runtime dependency is introduced; the exact reference package remains dev-only.
 
 ## Scope
 
