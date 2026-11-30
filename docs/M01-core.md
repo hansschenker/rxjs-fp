@@ -38,7 +38,7 @@ All four RxJS 7.8.2 teardown forms are now supported: void, finalizer functions,
 
 ## Reference functions
 
-of is cold and synchronous. map projects each value with a per-subscription index. take closes its upstream connection before delivering the final accepted value so reentrant producers cannot cause extra upstream projections. take(0) never connects; invalid counts throw at construction (only nonnegative safe integers are accepted). That prototype validation differs from RxJS 7.8.2 and is now an open compatibility defect, not a permanent design decision. Binary composeOperators verifies adjacent operator types.
+of is cold and synchronous. map projects each value with a per-subscription index. Since [M01.1.7](M01.1.7-take-semantics.md), take uses the 7.8.2 counter and delivery order: the last accepted next precedes completion and upstream teardown in normal execution. Nonpositive counts return shared EMPTY without connecting; fractional and nonfinite counts follow the tagged numeric comparisons without integer validation. Reentrant extra values may still reach upstream operators but are suppressed at take. of now attempts completion even after its synchronous value loop stops because of cancellation, matching the reference fromArrayLike behavior and stopped-notification reporting. Binary composeOperators verifies adjacent operator types.
 
 ```ts
 const program = composeOperators(
