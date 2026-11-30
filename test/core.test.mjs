@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createObservable, createSubscription, createSubscriber, subscribe, of, map, take, composeOperators } from '../dist/index.js';
+import { createObservable, createSubscription, createSubscriber, subscribe, of, map, take, composeOperators, UnsubscriptionError } from '../dist/index.js';
 
 const collect = source => {
   const signals = [];
@@ -80,10 +80,11 @@ test('teardown is idempotent, detachable, late-safe and resilient to errors', ()
   sub.add(detach);
   sub.add(() => order.push(3));
   sub.remove(detach); sub.remove(detach);
-  sub.unsubscribe(); sub.unsubscribe();
+  assert.throws(() => sub.unsubscribe(), e => e instanceof UnsubscriptionError && e.errors.length === 1 && e.errors[0] === error);
+  sub.unsubscribe();
   sub.add(() => order.push(4));
   assert.deepEqual(order, [1, 3, 4]);
-  assert.deepEqual(errors, [error]);
+  assert.deepEqual(errors, []);
 });
 
 test('closed parent prevents producer startup', () => {

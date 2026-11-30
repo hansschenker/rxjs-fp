@@ -1,3 +1,5 @@
+import { UnsubscriptionError, createUnsubscriptionError } from './unsubscription-error.js';
+
 export type Unsubscribable = Readonly<{
   unsubscribe: () => void;
 }>;
@@ -70,17 +72,32 @@ export const createSubscription = (
     parents.clear();
     for (const parent of previousParents) parent.remove(subscription);
 
-    if (initialTeardown) safely(initialTeardown, reportUnhandledError);
+    let errors: unknown[] | undefined;
+    if (typeof initialTeardown === 'function') {
+      try { initialTeardown(); }
+      catch (error) {
+        errors = error instanceof UnsubscriptionError ? error.errors : [error];
+      }
+    }
     const pending = finalizers;
     finalizers = null;
     if (pending) {
-      for (const finalize of pending) safely(() => execFinalizer(finalize), reportUnhandledError);
+      for (const finalize of pending) {
+        try { execFinalizer(finalize); }
+        catch (error) {
+          errors ??= [];
+          if (error instanceof UnsubscriptionError) errors = [...errors, ...error.errors];
+          else errors.push(error);
+        }
+      }
     }
+    // Only report cleanup failures after every registered finalizer has been attempted.
+    if (errors) throw createUnsubscriptionError(errors);
   };
   const add = (teardown: TeardownLogic): void => {
     if (!teardown || teardown === subscription) return;
     if (closed) {
-      safely(() => execFinalizer(teardown), reportUnhandledError);
+      execFinalizer(teardown);
       return;
     }
     const child = managedState(teardown);
@@ -142,11 +159,15 @@ export const createSubscriber = <T>(
 // An already prepared subscriber lets operators cancel synchronous sources.
 const connect = <T>(source: Observable<T>, subscriber: Subscriber<T>): Subscription => {
   if (!subscriber.closed()) {
-    try { subscriber.add(source(subscriber)); }
+    let teardown: TeardownLogic;
+    try { teardown = source(subscriber); }
     catch (error) {
       if (subscriber.closed()) subscriber.reportUnhandledError(error);
       else subscriber.error(error);
+      return subscriber;
     }
+    // Late finalization is outside the producer error boundary, as in 7.8.2.
+    subscriber.add(teardown);
   }
   return subscriber;
 };

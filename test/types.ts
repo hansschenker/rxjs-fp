@@ -54,3 +54,15 @@ const oldDetach: () => void = owned.add(resource);
 void oldDetach;
 // @ts-expect-error: remove does not accept unrelated objects.
 owned.remove({ close: () => {} });
+
+// M01.1.4: typed errors and deprecated constructor compatibility.
+import { createUnsubscriptionError, UnsubscriptionError } from '../src/index.js';
+const aggregate: UnsubscriptionError = createUnsubscriptionError([new Error('a'), 'b']);
+const compatible: Error = new UnsubscriptionError([1]);
+const causes: unknown[] = aggregate.errors;
+void [compatible, causes];
+// @ts-expect-error: the error collection must be an array.
+createUnsubscriptionError('failure');
+// @ts-expect-error: causes are unknown, not implicitly strings.
+const unsafeCause: string = aggregate.errors[0];
+void unsafeCause;

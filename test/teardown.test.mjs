@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createObservable, createSubscription, subscribe } from '../dist/index.js';
+import { createObservable, createSubscription, subscribe, UnsubscriptionError } from '../dist/index.js';
 
 test('all teardown forms can be registered and execute in registration order', () => {
   const trace = [];
@@ -88,14 +88,14 @@ test('duplicate ordinary finalizers are not deduplicated', () => {
   assert.deepEqual(trace, ['function', 'function', 'object', 'object']);
 });
 
-test('throwing object finalizer does not prevent remaining cleanup (prototype reporting)', () => {
+test('throwing object finalizer does not prevent remaining cleanup (aggregated error)', () => {
   const trace = [];
   const errors = [];
   const sub = createSubscription(undefined, e => errors.push(e));
   const failure = new Error('resource failure');
   sub.add({ unsubscribe() { throw failure; } });
   sub.add(() => trace.push('cleanup'));
-  sub.unsubscribe();
-  assert.deepEqual(errors, [failure]);
+  assert.throws(() => sub.unsubscribe(), e => e instanceof UnsubscriptionError && e.errors.length === 1 && e.errors[0] === failure);
+  assert.deepEqual(errors, []);
   assert.deepEqual(trace, ['cleanup']);
 });

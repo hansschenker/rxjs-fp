@@ -30,11 +30,11 @@ Subscription lifecycle: active -> completed, failed, or cancelled. Only active s
 
 Since M01.1.3, add(teardown) returns void and remove(teardown) removes the first matching registration. Managed children are deduplicated per parent; ordinary functions and unsubscribables retain multiplicity. Initial teardown runs before the registered finalizer list is detached; removal after that list has been detached does not affect the active cleanup pass. See [subscription ownership](M01.1.3-subscription-ownership.md).
 
-Producer and projection exceptions are error signals while the connection is active. Exceptions from consumer handlers, teardown failures, missing error handlers, and producer exceptions thrown after closure go to the per-subscription ErrorReporter. By default the reporter rethrows on a microtask. A child inherits its parent's reporter unless overridden.
+Producer and projection exceptions are error signals while the connection is active. Exceptions from consumer handlers, missing error handlers, and producer exceptions thrown after closure currently go to the per-subscription ErrorReporter. By default the reporter rethrows on a microtask. Since M01.1.4, unsubscribe() aggregates teardown failures and throws after cleanup; add() on a closed subscription propagates the finalizer's own exception immediately. Producer initialization and late resource registration have distinct error boundaries. Full operator and consumer error propagation remains open. A child inherits its parent's reporter unless overridden.
 
 ## Teardown algebra (M01.1.2)
 
-All four RxJS 7.8.2 teardown forms are now supported: void, finalizer functions, unsubscribable objects, and Subscription objects. See [M01.1.2](M01.1.2-teardown-logic.md). Managed-subscription ownership is implemented in M01.1.3; aggregated errors remain open.
+All four RxJS 7.8.2 teardown forms are now supported: void, finalizer functions, unsubscribable objects, and Subscription objects. See [M01.1.2](M01.1.2-teardown-logic.md). Managed-subscription ownership is implemented in M01.1.3; aggregated cleanup failures are implemented in [M01.1.4](M01.1.4-unsubscription-error.md).
 
 ## Reference functions
 
