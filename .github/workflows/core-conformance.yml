@@ -11,9 +11,23 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - run: npm install --ignore-scripts --no-audit --no-fund
       - run: npm test
       - run: npm run example:core
+      - name: Compare subscription cost with base revision
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if ! git cat-file -e "$BASE_SHA:src/pipe.ts" 2>/dev/null; then
+            BASE_SHA=f8b288d547f0057621dd0f272aa99dd91f59e1e3
+          fi
+          baseline="$(mktemp -d)"
+          trap 'rm -rf "$baseline"' EXIT
+          git archive "$BASE_SHA" src tsconfig.json package.json | tar -x -C "$baseline"
+          ./node_modules/.bin/tsc -p "$baseline/tsconfig.json"
+          BENCH_BASELINE="$baseline/dist/index.js" BENCH_BASE_SHA="$BASE_SHA" npm run benchmark:subscription
