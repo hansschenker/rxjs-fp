@@ -26,15 +26,15 @@ Use the standalone subscribe(source, observer) entry point. The callable Observa
 | Teardown | run immediately when registered after physical closure; clean up even if another finalizer throws |
 | Sharing | no implicit sharing by the reference sources; arbitrary user producers may share external state |
 
-Subscription lifecycle: active -> completed, failed, or cancelled. Only active subscriptions deliver values. During terminal delivery the subscriber is logically closed before invoking the observer; the physical teardown follows in finally. Cancellation alone does not send complete. A child observes parent closure, and completed children detach their cancellation registration. Cooperative synchronous producers must check closed() between emissions. Arbitrary blocking producer code cannot be interrupted by JavaScript from outside.
+Subscription lifecycle: active -> completed, failed, or cancelled. Only active subscriptions deliver values. During terminal delivery the subscriber is logically closed before invoking the observer; the physical teardown follows in finally. Cancellation alone does not send complete. A managed child belongs to its registered parents and detaches from all of them when it closes. Removing an ownership link does not cancel the child. Cooperative synchronous producers must check closed() between emissions. Arbitrary blocking producer code cannot be interrupted by JavaScript from outside.
 
-Each add(teardown) creates an independent registration and returns a detach function. Detaching before a cleanup cycle removes the registration without executing it; cleanup uses a snapshot, so detaching during cleanup does not cancel an already scheduled finalizer.
+Since M01.1.3, add(teardown) returns void and remove(teardown) removes the first matching registration. Managed children are deduplicated per parent; ordinary functions and unsubscribables retain multiplicity. Initial teardown runs before the registered finalizer list is detached; removal after that list has been detached does not affect the active cleanup pass. See [subscription ownership](M01.1.3-subscription-ownership.md).
 
 Producer and projection exceptions are error signals while the connection is active. Exceptions from consumer handlers, teardown failures, missing error handlers, and producer exceptions thrown after closure go to the per-subscription ErrorReporter. By default the reporter rethrows on a microtask. A child inherits its parent's reporter unless overridden.
 
 ## Teardown algebra (M01.1.2)
 
-All four RxJS 7.8.2 teardown forms are now supported: void, finalizer functions, unsubscribable objects, and Subscription objects. See [M01.1.2](M01.1.2-teardown-logic.md). Full managed-subscription ownership and aggregated errors remain open.
+All four RxJS 7.8.2 teardown forms are now supported: void, finalizer functions, unsubscribable objects, and Subscription objects. See [M01.1.2](M01.1.2-teardown-logic.md). Managed-subscription ownership is implemented in M01.1.3; aggregated errors remain open.
 
 ## Reference functions
 
