@@ -1,0 +1,220 @@
+import assert from 'node:assert/strict';
+
+const state = (a, s) => [a.stopped(s), a.closed(s)];
+const traceObserver = trace => ({
+  next: value => trace.push(['N', value]),
+  error: error => trace.push(['E', error]),
+  complete: () => trace.push(['C'])
+});
+const record = (a, source) => {
+  const trace = [];
+  const sub = a.subscribe(source, traceObserver(trace));
+  return { trace, sub };
+};
+const catchError = action => {
+  try { action(); } catch (error) { return error; }
+  assert.fail('expected an exception');
+};
+const describeError = (a, e) => [e instanceof Error, e instanceof a.UnsubscriptionError, e.name, e.errors];
+const cases = [];
+const scenario = (name, expected, run) => cases.push({ name, expected, run });
+export const scenarios = cases;
+
+// Each implementation gets an independent timer queue and global configuration.
+export const runScenario = async (api, item) => {
+  const saved = { ...api.config };
+  const previousDelegate = api.timeoutProvider.delegate;
+  const queue = new Map();
+  let id = 0;
+  const tasks = {
+    size: () => queue.size,
+    flush: () => {
+      let remaining = 1000;
+      while (queue.size) {
+        if (--remaining === 0) throw new Error('timer queue failed to drain');
+        const [key, job] = queue.entries().next().value;
+        queue.delete(key);
+        job();
+      }
+    }
+  };
+  Object.assign(api.config, { onUnhandledError: null, onStoppedNotification: null, Promise: undefined,
+    useDeprecatedSynchronousErrorHandling: false, useDeprecatedNextContext: false });
+  api.timeoutProvider.delegate = {
+    setTimeout: (fn, _delay, ...args) => { queue.set(++id, () => fn(...args)); return id; },
+    clearTimeout: handle => { queue.delete(handle); }
+  };
+  try {
+    const trace = await item.run(api, tasks);
+    assert.equal(tasks.size(), 0, 'scenario left error-reporting tasks pending');
+    return trace;
+  } finally {
+    Object.assign(api.config, saved);
+    api.timeoutProvider.delegate = previousDelegate;
+  }
+};
+
+scenario('lazy construction and independent map indexes', [0, [['N', 2], ['N', 5], ['C']], [['N', 2], ['N', 5], ['C']], 2], a => {
+  let starts = 0;
+  const source = a.source(s => { starts++; s.next(2); s.next(4); s.complete(); });
+  const result = a.map((n, i) => n + i)(source);
+  return [starts, record(a, result).trace, record(a, result).trace, starts];
+});
+scenario('map projection error terminates and cancels cooperative source', [['project', 1], ['N', 2], ['project', 2], ['E', 'projection'], 'cleanup'], a => {
+  const trace = [];
+  const source = a.source(s => { for (const n of [1, 2, 3]) { if (a.closed(s)) break; s.next(n); } return () => trace.push('cleanup'); });
+  a.subscribe(a.map(n => { trace.push(['project', n]); if (n === 2) throw 'projection'; return n * 2; })(source), traceObserver(trace));
+  return trace;
+});
+scenario('take nonpositive returns shared EMPTY without source initialization', [true, [['C']], true, [['C']], true, [['C']], 0], a => {
+  let starts = 0;
+  const source = a.source(() => { starts++; });
+  const trace = [];
+  for (const count of [0, -2, -Infinity]) { const result = a.take(count)(source); trace.push(result === a.empty, record(a, result).trace); }
+  return [...trace, starts];
+});
+scenario('take unusual numeric counts on finite source', [[['C']], [['N', 1], ['C']], [['C']], [['N', 1], ['N', 2], ['N', 3], ['C']], [['N', 1], ['N', 2], ['C']]], a =>
+  [NaN, 1.5, 0.5, Infinity, '2'].map(n => record(a, a.take(n)(a.of(1, 2, 3))).trace));
+scenario('fractional and NaN counts wait for upstream terminal signal', [[[['N', 1]], false, [['N', 1], ['E', 'late']]], [[], false, [['E', 'late']]]], a => {
+  return [1.5, NaN].map(n => {
+    let upstream;
+    const { trace, sub } = record(a, a.take(n)(a.source(s => { upstream = s; })));
+    upstream.next(1); upstream.next(2);
+    const before = [...trace]; const closed = a.closed(sub);
+    upstream.error('late');
+    return [before, closed, trace];
+  });
+});
+scenario('take final value, completion and teardown ordering', [['N', 42, [false, false], [false, false]], ['C', [true, false], [false, false]], ['cleanup', [true, true], [true, true]]], a => {
+  const trace = []; let upstream;
+  const downstream = a.safe({ next: n => trace.push(['N', n, state(a, downstream), state(a, upstream)]), complete: () => trace.push(['C', state(a, downstream), state(a, upstream)]) });
+  a.subscribe(a.take(1)(a.source(s => { upstream = s; return () => trace.push(['cleanup', state(a, downstream), state(a, upstream)]); })), downstream);
+  upstream.next(42);
+  return trace;
+});
+scenario('take stops synchronous source work and late returned cleanup', [0, 1, ['N', 0], 2, ['N', 1], ['C'], ['after', true], 'cleanup'], a => {
+  const trace = [0]; // construction marker
+  const source = a.source(s => { for (let i = 0; !a.closed(s) && i < 5; i++) { trace.push(i + 1); s.next(i); } trace.push(['after', a.closed(s)]); return () => trace.push('cleanup'); });
+  a.subscribe(a.take(2)(source), traceObserver(trace));
+  return trace;
+});
+scenario('take recursively accepts count and suppresses extra values', [1, 2, 3, 'complete', 'cleanup'], a => {
+  let upstream; const trace = [];
+  a.subscribe(a.take(3)(a.source(s => { upstream = s; return () => trace.push('cleanup'); })), { next: n => { trace.push(n); upstream.next(n + 1); }, complete: () => trace.push('complete') });
+  upstream.next(1); return trace;
+});
+scenario('7.8.2 recursive upstream error wins over take completion', [1, 'recursive', 'cleanup'], a => {
+  let upstream; const trace = [];
+  a.subscribe(a.take(1)(a.source(s => { upstream = s; return () => trace.push('cleanup'); })), { next: n => { trace.push(n); upstream.error('recursive'); }, error: e => trace.push(e), complete: () => trace.push('complete') });
+  upstream.next(1); return trace;
+});
+scenario('explicit unsubscribe during take next suppresses terminal delivery', [1, 'cleanup', true], a => {
+  let upstream; const trace = [];
+  const downstream = a.safe({ next: n => { trace.push(n); downstream.unsubscribe(); }, complete: () => trace.push('complete') });
+  a.subscribe(a.take(1)(a.source(s => { upstream = s; return () => trace.push('cleanup'); })), downstream);
+  upstream.next(1); return [...trace, a.closed(upstream)];
+});
+scenario('completion state and registration during terminal callback', [[true, false], 'original', 'added', [true, true]], a => {
+  const trace = [];
+  const s = a.safe({ complete: () => { trace.push(state(a, s)); s.add(() => trace.push('added')); } });
+  s.add(() => trace.push('original')); s.complete();
+  return [...trace, state(a, s)];
+});
+scenario('error state and explicit reentrant cancellation', [['error', 'source', true, false], ['cleanup', true, true], ['after', true, true]], a => {
+  const trace = [];
+  const s = a.safe({ error: e => { trace.push(['error', e, ...state(a, s)]); s.unsubscribe(); trace.push(['after', ...state(a, s)]); } });
+  s.add(() => trace.push(['cleanup', ...state(a, s)])); s.error('source'); s.complete(); return trace;
+});
+scenario('already closed prepared subscriber still initializes and disposes', [[true, true, true], 'cleanup', true], a => {
+  const trace = [];
+  const s = a.safe(traceObserver(trace)); s.unsubscribe();
+  const result = a.subscribe(a.source(upstream => { trace.push([upstream === s, ...state(a, upstream)]); upstream.next(1); upstream.complete(); return () => trace.push('cleanup'); }), s);
+  return [...trace, result === s];
+});
+scenario('reentrant subscription to stopped but open subscriber registers cleanup', [[true, false], 'callback end', 'original', 'nested'], a => {
+  const trace = [];
+  const s = a.safe({ complete: () => { a.subscribe(a.source(up => { trace.push(state(a, up)); up.next(1); return () => trace.push('nested'); }), s); trace.push('callback end'); } });
+  s.add(() => trace.push('original')); s.complete(); return trace;
+});
+scenario('ordinary finalizer multiplicity, removal and managed deduplication', ['initial', 'fn', 'obj', 'child', true], a => {
+  const trace = []; const parent = a.subscription(() => trace.push('initial'));
+  const fn = () => trace.push('fn'); const object = { unsubscribe: () => trace.push('obj') };
+  const child = a.subscription(() => trace.push('child'));
+  parent.add(fn); parent.add(object); parent.add(fn); parent.add(object); parent.add(child); parent.add(child); parent.add(parent);
+  parent.remove(fn); parent.remove(object); parent.unsubscribe(); parent.unsubscribe();
+  return [...trace, a.closed(child)];
+});
+scenario('multiple parents detach child without cancelling other owners', ['child', false, false, 'a', 'b', 1], a => {
+  const trace = []; let count = 0;
+  const p = a.subscription(() => trace.push('a')), q = a.subscription(() => trace.push('b'));
+  const child = a.subscription(() => { count++; trace.push('child'); });
+  p.add(child); q.add(child); child.unsubscribe(); trace.push(a.closed(p), a.closed(q)); p.unsubscribe(); q.unsubscribe(); return [...trace, count];
+});
+scenario('initial teardown removal and immediate late add ordering', ['initial', 'late', 'remaining'], a => {
+  const trace = []; const remove = () => trace.push('removed');
+  const parent = a.subscription(() => { trace.push('initial'); parent.remove(remove); parent.add(() => trace.push('late')); });
+  parent.add(remove); parent.add(() => trace.push('remaining')); parent.unsubscribe(); return trace;
+});
+scenario('nested teardown errors flatten in execution order and close all owners', ['root', 'child', 'grand', 'tail', [true, true, 'UnsubscriptionError', ['root', 'child', 'grand']], true, true, true], a => {
+  const trace = [];
+  const root = a.subscription(() => { trace.push('root'); throw 'root'; });
+  const child = a.subscription(() => { trace.push('child'); throw 'child'; });
+  const grand = a.subscription(() => { trace.push('grand'); throw 'grand'; });
+  child.add(grand); root.add(child); root.add(() => trace.push('tail'));
+  const err = catchError(() => root.unsubscribe()); root.unsubscribe();
+  return [...trace, describeError(a, err), a.closed(root), a.closed(child), a.closed(grand)];
+});
+scenario('closed add and late synchronous cleanup throw original exception', [true, 'complete', true], a => {
+  const trace = []; const err = new Error('late'); const s = a.subscription(); s.unsubscribe();
+  trace.push(catchError(() => s.add(() => { throw err; })) === err);
+  const caught = catchError(() => a.subscribe(a.source(up => { up.complete(); return () => { throw err; }; }), { complete: () => trace.push('complete') }));
+  return [...trace, caught === err];
+});
+scenario('consumer failures are out of band and global handler is looked up at delivery', [1, 2, 'complete', 1, ['new', 'consumer']], (a, tasks) => {
+  const trace = []; a.config.onUnhandledError = e => trace.push(['old', e]);
+  a.subscribe(a.of(1, 2), { next: n => { trace.push(n); if (n === 1) throw 'consumer'; }, complete: () => trace.push('complete') });
+  trace.push(tasks.size()); a.config.onUnhandledError = e => trace.push(['new', e]); tasks.flush(); return trace;
+});
+scenario('stopped hook captures handler and original subscriber identity', [3, ['N', 1, true, true, true], ['E', 'late', true, true, true], ['C', undefined, true, true, true]], (a, tasks) => {
+  const trace = []; const s = a.safe({});
+  a.config.onStoppedNotification = (n, sub) => trace.push([n.kind, n.kind === 'N' ? n.value : n.kind === 'E' ? n.error : undefined, sub === s, ...state(a, sub)]);
+  s.complete(); s.next(1); s.error('late'); s.complete(); trace.push(tasks.size()); a.config.onStoppedNotification = null; tasks.flush(); return trace;
+});
+scenario('of attempts completion after take cancellation', [['N', 1], ['C'], ['stopped', 'C', true]], (a, tasks) => {
+  const trace = []; a.config.onStoppedNotification = (n, s) => trace.push(['stopped', n.kind, a.closed(s)]);
+  a.subscribe(a.take(1)(a.of(1, 2, 3)), traceObserver(trace)); tasks.flush(); return trace;
+});
+scenario('legacy synchronous rethrow after root execution and cleanup', [1, 2, 'complete', 'cleanup', true, 0], (a, tasks) => {
+  const trace = []; const err = new Error('legacy'); a.config.useDeprecatedSynchronousErrorHandling = true;
+  const caught = catchError(() => a.subscribe(a.source(s => { s.next(1); s.next(2); s.complete(); return () => trace.push('cleanup'); }), { next: n => { trace.push(n); if (n === 1) throw err; }, complete: () => trace.push('complete') }));
+  return [...trace, caught === err, tasks.size()];
+});
+scenario('deprecated next context cancels synchronously with derived receiver', [[true, 1], 0, true], a => {
+  const trace = []; a.config.useDeprecatedNextContext = true;
+  const observer = { sum: 0, next(n) { this.sum += n; trace.push([Object.getPrototypeOf(this) === observer, this.sum]); this.unsubscribe(); }, complete: () => trace.push('complete') };
+  const s = a.subscribe(a.of(1, 2), observer); return [...trace, observer.sum, a.closed(s)];
+});
+scenario('operator error recovery closes upstream but keeps destination active', [42, 'cleanup', [true, true], [false, false], 'complete'], a => {
+  const trace = []; const down = a.safe({ next: n => trace.push(n), complete: () => trace.push('complete') });
+  const up = a.operatorSubscriber(down, undefined, undefined, () => down.next(42));
+  up.add(() => trace.push('cleanup')); up.error('failure'); trace.push(state(a, up), state(a, down)); down.complete(); return trace;
+});
+scenario('operator finalization runs after successful base cleanup', ['cleanup', 'finalize'], a => {
+  const trace = []; const down = a.safe({});
+  const up = a.operatorSubscriber(down, undefined, undefined, undefined, () => trace.push('finalize'));
+  up.add(() => trace.push('cleanup')); down.unsubscribe(); up.unsubscribe(); return trace;
+});
+scenario('Promise constructor precedence, empty and last-value resolution', ['configured', 2, 'explicit', 3, 4, undefined], async a => {
+  const trace = [];
+  a.config.Promise = function Configured(executor) { trace.push('configured'); return new Promise(executor); };
+  function Explicit(executor) { trace.push('explicit'); return new Promise(executor); }
+  trace.push(await a.toPromise(a.of(1, 2))); await a.forEach(a.of(3, 4), n => trace.push(n), Explicit);
+  a.config.Promise = undefined; trace.push(await a.toPromise(a.empty)); return trace;
+});
+scenario('forEach rejects callback error and synchronously cancels producer', [1, 'cleanup', true], async a => {
+  const trace = []; const failure = new Error('callback');
+  const source = a.source(s => { for (const n of [1, 2, 3]) { if (a.closed(s)) break; s.next(n); } return () => trace.push('cleanup'); });
+  try { await a.forEach(source, n => { trace.push(n); throw failure; }); assert.fail('expected rejection'); }
+  catch (e) { trace.push(e === failure); }
+  return trace;
+});

@@ -32,7 +32,7 @@ M01 is a working functional kernel, not yet proven 7.8.2-equivalent. The followi
 | Subscriber | Consumer and operator error boundaries separated; global config, timeout provider, stopped notification hooks and deprecated flags implemented; independent isStopped() and closed() accessors | Verify functional lifecycle representation, integrate legacy error contexts into future Subject operations and verify full parity |
 | Observable | Callable producer; standalone subscribe with deprecated positional overloads; functional forEach and toPromise with configured/explicit Promise constructors | Preserve create, lift functionality, pipe, remaining instance adapters and structural subscriber interoperability; document functional equivalents |
 | of | Basic synchronous values | Preserve deprecated scheduler arguments and tagged overloads |
-| Verification | Local contract tests | Add differential tests against exact RxJS 7.8.2; port relevant tagged tests |
+| Verification | 121 regression tests and 28 shared trace scenarios pass locally; exact 7.8.2 dev-only differential harness implemented | Execute installed-reference suite; investigate any mismatches; port further tagged tests as new APIs are implemented |
 
 ## M01.1 submilestones
 
@@ -43,7 +43,7 @@ M01 is a working functional kernel, not yet proven 7.8.2-equivalent. The followi
 - [x] M01.1.5 — Separate consumer and operator error handling ([specification and verification](M01.1.5-error-boundaries.md))
 - [x] M01.1.6 — Deprecated configuration behavior ([specification and verification](M01.1.6-configuration.md))
 - [x] M01.1.7 — take execution order and count semantics ([specification and verification](M01.1.7-take-semantics.md))
-- [ ] M01.1.8 — Differential verification against RxJS 7.8.2
+- [ ] M01.1.8 — Differential verification against RxJS 7.8.2 ([harness and verification status](M01.1.8-differential-verification.md); reference execution pending)
 
 ## M02 — Typed composition
 

@@ -53,7 +53,7 @@ subscribe(result$, { next: console.log, complete: () => console.log('Complete') 
 
 ## Verification
 
-M01 uses strict TypeScript 5.8.3 and Node.js 22's built-in test runner. Run npm install and npm test. The initial local verification passed 15 runtime tests and four negative compile-time checks in test/types.ts. Tests include lazy execution, repeated subscriptions, synchronous and asynchronous cancellation, terminal exclusivity, reentrancy, error isolation, detachable and late finalizers, closed parents and per-subscription index state.
+M01 uses strict TypeScript 5.8.3 and Node.js 22's built-in test runner. Run npm install and npm test. M01.1.8 adds 28 shared trace scenarios and a mandatory exact RxJS 7.8.2 differential runner. npm run test:unit passes all 149 local regression and trace tests, but installed-reference execution remains pending because the local npm registry lookup failed. See [differential verification](M01.1.8-differential-verification.md). The initial local verification passed 15 runtime tests and four negative compile-time checks in test/types.ts. Tests include lazy execution, repeated subscriptions, synchronous and asynchronous cancellation, terminal exclusivity, reentrancy, error isolation, detachable and late finalizers, closed parents and per-subscription index state.
 
 ## Decisions and limitations
 
