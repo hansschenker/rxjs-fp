@@ -228,7 +228,10 @@ const createProtocolSubscriber = <T>(
     finally { subscriber.unsubscribe(); }
   };
   // Preserve the managed record's identity; install all handlers before linking.
-  const subscriber = Object.assign(subscription, {
+  const protocolRecord = Object.defineProperty(subscription, 'isStopped', {
+    get: () => state.stopped, enumerable: true
+  }) as ManagedSubscription & Pick<Subscriber<T>, 'isStopped'>;
+  const subscriber: Subscriber<T> = Object.assign(protocolRecord, {
     unsubscribe,
     next: (value: T) => {
       if (state.stopped) {
@@ -246,8 +249,7 @@ const createProtocolSubscriber = <T>(
       if (state.stopped) handleStoppedNotification(COMPLETE_NOTIFICATION, subscriber);
       else terminate(() => destination?.complete());
     }
-  }) as Subscriber<T>;
-  Object.defineProperty(subscriber, 'isStopped', { get: () => state.stopped, enumerable: true });
+  });
   parent?.add(subscriber);
   return subscriber;
 };
@@ -395,9 +397,9 @@ const createStepOperator = <S, I, O>(
   project?: (value: I, index: number) => O
 ): Operator<I, O> => source => downstream => {
   const execution = createInterpreter(initial, step, {
-    next: downstream.next,
-    error: downstream.error,
-    complete: downstream.complete,
+    next: value => downstream.next(value),
+    error: error => downstream.error(error),
+    complete: () => downstream.complete(),
     ...(project ? { project } : {})
   });
   const upstream = createProtocolSubscriber<I>({

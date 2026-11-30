@@ -8,6 +8,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./compat-7.8.2": {
+      "types": "./dist/compat-7.8.2.d.ts",
+      "import": "./dist/compat-7.8.2.js"
     }
   },
   "types": "./dist/index.d.ts",
