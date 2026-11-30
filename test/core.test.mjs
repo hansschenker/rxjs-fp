@@ -74,11 +74,12 @@ test('teardown is idempotent, detachable, late-safe and resilient to errors', ()
   const order = [];
   const errors = [];
   const error = new Error('cleanup');
-  const sub = createSubscription(e => errors.push(e));
+  const sub = createSubscription(undefined, e => errors.push(e));
   sub.add(() => { order.push(1); throw error; });
-  const detach = sub.add(() => order.push(2));
+  const detach = () => order.push(2);
+  sub.add(detach);
   sub.add(() => order.push(3));
-  detach(); detach();
+  sub.remove(detach); sub.remove(detach);
   sub.unsubscribe(); sub.unsubscribe();
   sub.add(() => order.push(4));
   assert.deepEqual(order, [1, 3, 4]);
@@ -94,17 +95,21 @@ test('closed parent prevents producer startup', () => {
 
 test('completed children detach from parent and active children cancel', () => {
   const parent = createSubscription();
-  let links = 0;
-  const tracked = { ...parent, add: teardown => { links++; const detach = parent.add(teardown); return () => { links--; detach(); }; } };
-  for (let i = 0; i < 100; i++) subscribe(of(i), {}, tracked);
-  assert.equal(links, 0);
+  const removed = [];
+  const originalRemove = parent.remove;
+  parent.remove = child => { removed.push(child); originalRemove(child); };
+  for (let i = 0; i < 100; i++) {
+    const child = subscribe(of(i), {}, parent);
+    assert.equal(removed.at(-1), child);
+  }
+  assert.equal(removed.length, 100);
   let cleaned = 0;
-  const active = subscribe(() => () => { cleaned++; }, {}, tracked);
-  assert.equal(links, 1);
+  const active = subscribe(() => () => { cleaned++; }, {}, parent);
   parent.unsubscribe();
   assert.equal(active.closed(), true);
   assert.equal(cleaned, 1);
-  assert.equal(links, 0);
+  assert.equal(removed.length, 101);
+  assert.equal(removed.at(-1), active);
 });
 
 test('unsubscribe cancels scheduled work without complete', async () => {

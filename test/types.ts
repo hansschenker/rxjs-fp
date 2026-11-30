@@ -39,3 +39,18 @@ child.add({ close: () => {} });
 // @ts-expect-error: producer may not return a number as teardown.
 const invalidTeardown: Observable<number> = () => 123;
 void invalidTeardown;
+
+// M01.1.3: 7.8.2 add/remove and initial teardown.
+const owned = createSubscription(() => {}, error => { void error; });
+const addResult: void = owned.add(child);
+owned.remove(child);
+owned.remove(resource);
+owned.remove(() => {});
+void addResult;
+// @ts-expect-error: remove requires a concrete finalizer.
+owned.remove(undefined);
+// @ts-expect-error: add no longer returns a detach function.
+const oldDetach: () => void = owned.add(resource);
+void oldDetach;
+// @ts-expect-error: remove does not accept unrelated objects.
+owned.remove({ close: () => {} });

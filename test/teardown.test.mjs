@@ -66,13 +66,13 @@ test('closed subscription executes newly added object and child finalizers immed
   assert.equal(child.closed(), true);
 });
 
-test('detaching an object finalizer removes just that registration', () => {
+test('remove removes only the first matching object registration', () => {
   const trace = [];
   const sub = createSubscription();
   const resource = { unsubscribe() { trace.push('object'); } };
-  const detach = sub.add(resource);
   sub.add(resource);
-  detach(); detach();
+  sub.add(resource);
+  sub.remove(resource);
   sub.unsubscribe();
   assert.deepEqual(trace, ['object']);
 });
@@ -91,7 +91,7 @@ test('duplicate ordinary finalizers are not deduplicated', () => {
 test('throwing object finalizer does not prevent remaining cleanup (prototype reporting)', () => {
   const trace = [];
   const errors = [];
-  const sub = createSubscription(e => errors.push(e));
+  const sub = createSubscription(undefined, e => errors.push(e));
   const failure = new Error('resource failure');
   sub.add({ unsubscribe() { throw failure; } });
   sub.add(() => trace.push('cleanup'));

@@ -16,7 +16,8 @@ export type Observer<T> = Readonly<{
 
 export type Subscription = Unsubscribable & Readonly<{
   closed: () => boolean;
-  add: (teardown: TeardownLogic) => () => void;
+  add: (teardown: TeardownLogic) => void;
+  remove: (teardown: Exclude<TeardownLogic, void>) => void;
   reportUnhandledError: ErrorReporter;
 }>;
 
@@ -38,12 +39,25 @@ const execFinalizer = (teardown: Exclude<TeardownLogic, void>): void => {
   else teardown.unsubscribe();
 };
 
-/** Each add registers one finalizer; the returned function detaches it. */
+type Finalizer = Exclude<TeardownLogic, void>;
+type SubscriptionState = {
+  isClosed: () => boolean;
+  parents: Set<Subscription>;
+};
+
+// Only subscriptions created by this library participate in managed parentage.
+const managedSubscriptions = new WeakMap<Unsubscribable, SubscriptionState>();
+const managedState = (finalizer: Finalizer): SubscriptionState | undefined =>
+  typeof finalizer === 'function' ? undefined : managedSubscriptions.get(finalizer);
+
+/** Create a managed subscription with optional initial teardown. */
 export const createSubscription = (
+  initialTeardown?: () => void,
   onUnhandledError: ErrorReporter = defaultErrorReporter
 ): Subscription => {
   let closed = false;
-  const finalizers = new Set<() => void>();
+  let finalizers: Finalizer[] | null = null;
+  const parents = new Set<Subscription>();
   const reportUnhandledError: ErrorReporter = error => {
     try { onUnhandledError(error); }
     catch (failure) { defaultErrorReporter(failure); }
@@ -51,22 +65,46 @@ export const createSubscription = (
   const unsubscribe = (): void => {
     if (closed) return;
     closed = true;
-    const pending = [...finalizers];
-    finalizers.clear();
-    for (const finalize of pending) safely(finalize, reportUnhandledError);
+
+    const previousParents = [...parents];
+    parents.clear();
+    for (const parent of previousParents) parent.remove(subscription);
+
+    if (initialTeardown) safely(initialTeardown, reportUnhandledError);
+    const pending = finalizers;
+    finalizers = null;
+    if (pending) {
+      for (const finalize of pending) safely(() => execFinalizer(finalize), reportUnhandledError);
+    }
   };
-  const add = (teardown: TeardownLogic): (() => void) => {
-    if (!teardown) return () => {};
+  const add = (teardown: TeardownLogic): void => {
+    if (!teardown || teardown === subscription) return;
     if (closed) {
       safely(() => execFinalizer(teardown), reportUnhandledError);
-      return () => {};
+      return;
     }
-    const finalize = () => execFinalizer(teardown);
-    finalizers.add(finalize);
-    return () => { finalizers.delete(finalize); };
+    const child = managedState(teardown);
+    if (child) {
+      if (child.isClosed() || child.parents.has(subscription)) return;
+      child.parents.add(subscription);
+    }
+    (finalizers ??= []).push(teardown);
   };
-  return { closed: () => closed, unsubscribe, add, reportUnhandledError };
+  const remove = (teardown: Finalizer): void => {
+    const index = finalizers?.indexOf(teardown) ?? -1;
+    if (index >= 0) finalizers?.splice(index, 1);
+    managedState(teardown)?.parents.delete(subscription);
+  };
+  const subscription: Subscription = {
+    closed: () => closed, unsubscribe, add, remove, reportUnhandledError
+  };
+  managedSubscriptions.set(subscription, { isClosed: () => closed, parents });
+  return subscription;
 };
+
+/** Functional equivalent of RxJS 7.8.2 Subscription.EMPTY. */
+export const EMPTY_SUBSCRIPTION = createSubscription();
+EMPTY_SUBSCRIPTION.unsubscribe();
 
 /** Attach to the parent before running a producer, including synchronous ones. */
 export const createSubscriber = <T>(
@@ -74,9 +112,10 @@ export const createSubscriber = <T>(
   parent?: Subscription,
   onUnhandledError: ErrorReporter = parent?.reportUnhandledError ?? defaultErrorReporter
 ): Subscriber<T> => {
-  const subscription = createSubscription(onUnhandledError);
+  const subscription = createSubscription(undefined, onUnhandledError);
+  const isPhysicallyClosed = subscription.closed;
   let stopped = false;
-  const closed = () => stopped || subscription.closed() || parent?.closed() === true;
+  const closed = () => stopped || isPhysicallyClosed();
   const report = subscription.reportUnhandledError;
   const terminate = (signal: () => void): void => {
     if (closed()) return;
@@ -84,22 +123,19 @@ export const createSubscriber = <T>(
     try { safely(signal, report); }
     finally { subscription.unsubscribe(); }
   };
-  const subscriber: Subscriber<T> = {
-    ...subscription,
+  // Extend the managed record without copying away its ownership identity.
+  const subscriber: Subscriber<T> = Object.assign(subscription, {
     closed,
-    next: value => {
+    next: (value: T) => {
       if (!closed()) safely(() => observer.next?.(value), report);
     },
-    error: error => terminate(() => {
+    error: (error: unknown) => terminate(() => {
       if (observer.error) observer.error(error);
       else report(error);
     }),
     complete: () => terminate(() => observer.complete?.())
-  };
-  if (parent) {
-    if (parent.closed()) subscription.unsubscribe();
-    else subscription.add(parent.add(subscription.unsubscribe));
-  }
+  });
+  parent?.add(subscriber);
   return subscriber;
 };
 
