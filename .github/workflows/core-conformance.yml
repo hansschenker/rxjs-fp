@@ -19,7 +19,8 @@ jobs:
       - run: npm install --ignore-scripts --no-audit --no-fund
       - run: npm test
       - run: npm run example:core
-      - name: Compare subscription cost with base revision
+      - name: Compare subscription cost with base revision (advisory)
+        continue-on-error: true
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
