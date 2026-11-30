@@ -60,14 +60,16 @@ test('source exceptions become error signals', () => {
   assert.deepEqual(collect(() => { throw error; }).signals, [error]);
 });
 
-test('consumer exceptions and missing error handler are reported out of band', () => {
+test('consumer exceptions and missing error handler are reported out of band', async () => {
   const errors = [];
   const error = new Error('consumer');
   let completed = false;
   subscribe(of(1, 2), { next: () => { throw error; }, complete: () => { completed = true; } }, undefined, e => errors.push(e));
   subscribe(s => s.error(error), {}, undefined, e => errors.push(e));
-  assert.deepEqual(errors, [error, error, error]);
+  assert.deepEqual(errors, []);
   assert.equal(completed, true);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(errors, [error, error, error]);
 });
 
 test('teardown is idempotent, detachable, late-safe and resilient to errors', () => {

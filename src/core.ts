@@ -28,12 +28,30 @@ export type Observable<T> = (subscriber: Subscriber<T>) => TeardownLogic;
 export type Operator<A, B> = (source: Observable<A>) => Observable<B>;
 
 export const defaultErrorReporter: ErrorReporter = error => {
-  queueMicrotask(() => { throw error; });
+  setTimeout(() => { throw error; }, 0);
 };
 
-const safely = (action: () => void, report: ErrorReporter): void => {
-  try { action(); } catch (error) { report(error); }
-};
+// The optional reporter is a provisional injection point, but always runs on a new task.
+const scheduleReporter = (handler?: ErrorReporter): ErrorReporter =>
+  handler ? error => { setTimeout(() => handler(error), 0); } : defaultErrorReporter;
+
+const createConsumerObserver = <T>(observer: Partial<Observer<T>>, report: ErrorReporter): Observer<T> => ({
+  next: value => {
+    if (observer.next) {
+      try { observer.next(value); } catch (error) { report(error); }
+    }
+  },
+  error: error => {
+    if (observer.error) {
+      try { observer.error(error); } catch (failure) { report(failure); }
+    } else report(error);
+  },
+  complete: () => {
+    if (observer.complete) {
+      try { observer.complete(); } catch (error) { report(error); }
+    }
+  }
+});
 
 /** Invoke object methods on their receiver, not as detached functions. */
 const execFinalizer = (teardown: Exclude<TeardownLogic, void>): void => {
@@ -53,17 +71,13 @@ const managedState = (finalizer: Finalizer): SubscriptionState | undefined =>
   typeof finalizer === 'function' ? undefined : managedSubscriptions.get(finalizer);
 
 /** Create a managed subscription with optional initial teardown. */
-export const createSubscription = (
-  initialTeardown?: () => void,
-  onUnhandledError: ErrorReporter = defaultErrorReporter
+const createManagedSubscription = (
+  initialTeardown: (() => void) | undefined,
+  reportUnhandledError: ErrorReporter
 ): Subscription => {
   let closed = false;
   let finalizers: Finalizer[] | null = null;
   const parents = new Set<Subscription>();
-  const reportUnhandledError: ErrorReporter = error => {
-    try { onUnhandledError(error); }
-    catch (failure) { defaultErrorReporter(failure); }
-  };
   const unsubscribe = (): void => {
     if (closed) return;
     closed = true;
@@ -119,42 +133,101 @@ export const createSubscription = (
   return subscription;
 };
 
+export const createSubscription = (
+  initialTeardown?: () => void,
+  onUnhandledError?: ErrorReporter
+): Subscription => createManagedSubscription(initialTeardown, scheduleReporter(onUnhandledError));
+
 /** Functional equivalent of RxJS 7.8.2 Subscription.EMPTY. */
 export const EMPTY_SUBSCRIPTION = createSubscription();
 EMPTY_SUBSCRIPTION.unsubscribe();
 
-/** Attach to the parent before running a producer, including synchronous ones. */
-export const createSubscriber = <T>(
-  observer: Partial<Observer<T>>,
+const managedSubscribers = new WeakSet<object>();
+const resolveReporter = (parent?: Subscription, handler?: ErrorReporter): ErrorReporter =>
+  handler ? scheduleReporter(handler) : parent?.reportUnhandledError ?? defaultErrorReporter;
+
+/** Protocol and ownership only. Error policy belongs to the destination. */
+const createProtocolSubscriber = <T>(
+  observer: Observer<T>,
+  report: ErrorReporter,
   parent?: Subscription,
-  onUnhandledError: ErrorReporter = parent?.reportUnhandledError ?? defaultErrorReporter
+  onFinalize?: () => void
 ): Subscriber<T> => {
-  const subscription = createSubscription(undefined, onUnhandledError);
+  const subscription = createManagedSubscription(undefined, report);
   const isPhysicallyClosed = subscription.closed;
+  const dispose = subscription.unsubscribe;
+  let destination: Observer<T> | undefined = observer;
   let stopped = false;
+  // M01.1.1 will expose physical closure separately from signal stopping.
   const closed = () => stopped || isPhysicallyClosed();
-  const report = subscription.reportUnhandledError;
+  const unsubscribe = (): void => {
+    if (isPhysicallyClosed()) return;
+    stopped = true;
+    dispose();
+    destination = undefined;
+    // 7.8.2 runs operator finalization only after successful base unsubscription.
+    onFinalize?.();
+  };
   const terminate = (signal: () => void): void => {
     if (closed()) return;
     stopped = true;
-    try { safely(signal, report); }
-    finally { subscription.unsubscribe(); }
+    try { signal(); }
+    finally { subscriber.unsubscribe(); }
   };
-  // Extend the managed record without copying away its ownership identity.
+  // Preserve the managed record's identity; install all handlers before linking.
   const subscriber: Subscriber<T> = Object.assign(subscription, {
-    closed,
-    next: (value: T) => {
-      if (!closed()) safely(() => observer.next?.(value), report);
-    },
-    error: (error: unknown) => terminate(() => {
-      if (observer.error) observer.error(error);
-      else report(error);
-    }),
-    complete: () => terminate(() => observer.complete?.())
+    closed, unsubscribe,
+    next: (value: T) => { if (!closed()) destination?.next(value); },
+    error: (error: unknown) => terminate(() => destination?.error(error)),
+    complete: () => terminate(() => destination?.complete())
   });
+  managedSubscribers.add(subscriber);
   parent?.add(subscriber);
   return subscriber;
 };
+
+/** Safe consumer entry point; preserve the prototype createSubscriber name. */
+export const createSubscriber = <T>(
+  observer: Partial<Observer<T>>,
+  parent?: Subscription,
+  onUnhandledError?: ErrorReporter
+): Subscriber<T> => {
+  const report = resolveReporter(parent, onUnhandledError);
+  return createProtocolSubscriber(createConsumerObserver(observer, report), report, parent);
+};
+
+/** Identity forwarding requires matching value types; transforming operators supply onNext. */
+export function createOperatorSubscriber<T>(
+  destination: Subscriber<T>,
+  onNext?: (value: T) => void,
+  onComplete?: () => void,
+  onError?: (error: unknown) => void,
+  onFinalize?: () => void
+): Subscriber<T>;
+export function createOperatorSubscriber<T, R>(
+  destination: Subscriber<R>,
+  onNext: (value: T) => void,
+  onComplete?: () => void,
+  onError?: (error: unknown) => void,
+  onFinalize?: () => void
+): Subscriber<T>;
+export function createOperatorSubscriber<T, R>(
+  destination: Subscriber<R>,
+  onNext?: (value: T) => void,
+  onComplete?: () => void,
+  onError?: (error: unknown) => void,
+  onFinalize?: () => void
+): Subscriber<T> {
+  const handle = (action: () => void): void => {
+    try { action(); } catch (error) { destination.error(error); }
+  };
+  return createProtocolSubscriber<T>({
+    // The forwarding branch is permitted only by the same-type overload.
+    next: onNext ? value => handle(() => onNext(value)) : value => destination.next(value as unknown as R),
+    error: onError ? error => handle(() => onError(error)) : error => destination.error(error),
+    complete: onComplete ? () => handle(onComplete) : () => destination.complete()
+  }, destination.reportUnhandledError, destination, onFinalize);
+}
 
 // An already prepared subscriber lets operators cancel synchronous sources.
 const connect = <T>(source: Observable<T>, subscriber: Subscriber<T>): Subscription => {
@@ -162,8 +235,8 @@ const connect = <T>(source: Observable<T>, subscriber: Subscriber<T>): Subscript
     let teardown: TeardownLogic;
     try { teardown = source(subscriber); }
     catch (error) {
-      if (subscriber.closed()) subscriber.reportUnhandledError(error);
-      else subscriber.error(error);
+      // Stopped subscribers ignore source errors by default, as in 7.8.2.
+      subscriber.error(error);
       return subscriber;
     }
     // Late finalization is outside the producer error boundary, as in 7.8.2.
@@ -180,7 +253,13 @@ export const subscribe = <T>(
   observer: Partial<Observer<T>> = {},
   parent?: Subscription,
   onUnhandledError?: ErrorReporter
-): Subscription => connect(source, createSubscriber(observer, parent, onUnhandledError));
+): Subscription => {
+  // A prepared subscriber is already a protocol boundary; do not wrap it as a consumer.
+  const subscriber = !parent && !onUnhandledError && managedSubscribers.has(observer)
+    ? observer as Subscriber<T>
+    : createSubscriber(observer, parent, onUnhandledError);
+  return connect(source, subscriber);
+};
 
 // Three small reference functions demonstrate the M01 execution contract.
 export const of = <T>(...values: T[]): Observable<T> => subscriber => {
@@ -194,16 +273,9 @@ export const of = <T>(...values: T[]): Observable<T> => subscriber => {
 export const map = <T, R>(project: (value: T, index: number) => R): Operator<T, R> =>
   source => downstream => {
     let index = 0;
-    subscribe(source, {
-      next: value => {
-        let result: R;
-        try { result = project(value, index++); }
-        catch (error) { downstream.error(error); return; }
-        downstream.next(result);
-      },
-      error: downstream.error,
-      complete: downstream.complete
-    }, downstream);
+    connect(source, createOperatorSubscriber<T, R>(downstream, value => {
+      downstream.next(project(value, index++));
+    }));
   };
 
 export const take = (count: number) => {
@@ -213,18 +285,14 @@ export const take = (count: number) => {
   return <T>(source: Observable<T>): Observable<T> => downstream => {
     if (count === 0) { downstream.complete(); return; }
     let seen = 0;
-    const upstream = createSubscriber<T>({
-      next: value => {
-        if (++seen === count) {
-          // Close before the last next: reentrant producers cannot overrun take.
-          upstream.unsubscribe();
-          downstream.next(value);
-          downstream.complete();
-        } else downstream.next(value);
-      },
-      error: downstream.error,
-      complete: downstream.complete
-    }, downstream);
+    const upstream = createOperatorSubscriber<T>(downstream, value => {
+      if (++seen === count) {
+        // Close before the last next: reentrant producers cannot overrun take.
+        upstream.unsubscribe();
+        downstream.next(value);
+        downstream.complete();
+      } else downstream.next(value);
+    });
     connect(source, upstream);
   };
 };
