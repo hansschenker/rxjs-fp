@@ -40,10 +40,10 @@ All four RxJS 7.8.2 teardown forms are now supported: void, finalizer functions,
 
 ## Reference functions
 
-of is cold and synchronous. map projects each value with a per-subscription index. Since [M01.1.7](M01.1.7-take-semantics.md), take uses the 7.8.2 counter and delivery order: the last accepted next precedes completion and upstream teardown in normal execution. Nonpositive counts return shared EMPTY without connecting; fractional and nonfinite counts follow the tagged numeric comparisons without integer validation. Reentrant extra values may still reach upstream operators but are suppressed at take. of now attempts completion even after its synchronous value loop stops because of cancellation, matching the reference fromArrayLike behavior and stopped-notification reporting. Binary composeOperators verifies adjacent operator types.
+of is cold and synchronous. map projects each value with a per-subscription index. Since [M01.1.7](M01.1.7-take-semantics.md), take uses the 7.8.2 counter and delivery order: the last accepted next precedes completion and upstream teardown in normal execution. Nonpositive counts return shared EMPTY without connecting; fractional and nonfinite counts follow the tagged numeric comparisons without integer validation. Reentrant extra values may still reach upstream operators but are suppressed at take. of now attempts completion even after its synchronous value loop stops because of cancellation, matching the reference fromArrayLike behavior and stopped-notification reporting. M02 replaces the provisional binary composition helper with typed variadic pipe.
 
 ```ts
-const program = composeOperators(
+const program = pipe(
   map((n: number) => n * 2),
   take(2)
 );
@@ -62,4 +62,4 @@ M01 uses strict TypeScript 5.8.3 and Node.js 22's built-in test runner. Run npm 
 - Native JS collections and errors are used; no class declarations, inheritance or runtime dependencies.
 - No package publication, scheduler abstraction, subjects, full source interoperability, full variadic composition, or exhaustive RxJS parity yet.
 - The parent link is designed for cooperative cancellation; deep subscription chains and higher-order operators need further stress tests.
-- M02 implements the single typed variadic pipe() primitive; flow() and compose() are not separate public APIs. Subsequent milestones broaden source, operator, concurrency and sharing policies.
+- M02 introduces the single typed variadic pipe() primitive; flow() and compose() are not separate public APIs. Subsequent milestones broaden source, operator, concurrency and sharing policies.

@@ -13,6 +13,8 @@ const { createOperatorSubscriber } = require('rxjs/internal/operators/OperatorSu
 const { timeoutProvider } = require('rxjs/internal/scheduler/timeoutProvider');
 const reference = {
   source: producer => new rx.Observable(producer),
+  pipe: rx.pipe,
+  identity: rx.identity,
   subscribe: (source, ...args) => source.subscribe(...args),
   safe: observer => new SafeSubscriber(observer),
   subscription: initial => new rx.Subscription(initial),
