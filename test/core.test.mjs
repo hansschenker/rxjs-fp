@@ -1,0 +1,145 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createObservable, createSubscription, createSubscriber, subscribe, of, map, take, composeOperators } from '../dist/index.js';
+
+const collect = source => {
+  const signals = [];
+  const sub = subscribe(source, {
+    next: v => signals.push(v), error: e => signals.push(e), complete: () => signals.push('complete')
+  });
+  return { signals, sub };
+};
+
+test('lazy and independent producer execution', () => {
+  let runs = 0;
+  const source = createObservable(s => { s.next(++runs); s.complete(); });
+  const result = map(n => n * 2)(source);
+  assert.equal(runs, 0);
+  assert.deepEqual(collect(result).signals, [2, 'complete']);
+  assert.deepEqual(collect(result).signals, [4, 'complete']);
+});
+
+test('of, map, take and typed composition cancel synchronous work', () => {
+  const projected = [];
+  const op = composeOperators(map(n => { projected.push(n); return n * 2; }), take(2));
+  const { signals, sub } = collect(op(of(1, 2, 3, 4)));
+  assert.deepEqual(signals, [2, 4, 'complete']);
+  assert.deepEqual(projected, [1, 2]);
+  assert.equal(sub.closed(), true);
+});
+
+test('take(0) does not connect', () => {
+  assert.deepEqual(collect(take(0)(() => { assert.fail('connected'); })).signals, ['complete']);
+  for (const n of [-1, 0.5, NaN, Infinity]) assert.throws(() => take(n), RangeError);
+});
+
+test('late teardown runs once after synchronous completion', () => {
+  const order = [];
+  const sub = subscribe(s => { s.complete(); return () => order.push('cleanup'); }, { complete: () => order.push('complete') });
+  sub.unsubscribe();
+  assert.deepEqual(order, ['complete', 'cleanup']);
+});
+
+test('protocol ignores signals after first terminal event', () => {
+  const error = new Error('source');
+  const result = collect(s => { s.next(1); s.error(error); s.next(2); s.complete(); s.error(error); });
+  assert.deepEqual(result.signals, [1, error]);
+  assert.equal(result.sub.closed(), true);
+});
+
+test('projection errors close upstream and stop cooperative production', () => {
+  const seen = [];
+  const error = new Error('projection');
+  const result = collect(map(n => { seen.push(n); if (n === 2) throw error; return n; })(of(1, 2, 3)));
+  assert.deepEqual(seen, [1, 2]);
+  assert.deepEqual(result.signals, [1, error]);
+});
+
+test('source exceptions become error signals', () => {
+  const error = new Error('producer');
+  assert.deepEqual(collect(() => { throw error; }).signals, [error]);
+});
+
+test('consumer exceptions and missing error handler are reported out of band', () => {
+  const errors = [];
+  const error = new Error('consumer');
+  let completed = false;
+  subscribe(of(1, 2), { next: () => { throw error; }, complete: () => { completed = true; } }, undefined, e => errors.push(e));
+  subscribe(s => s.error(error), {}, undefined, e => errors.push(e));
+  assert.deepEqual(errors, [error, error, error]);
+  assert.equal(completed, true);
+});
+
+test('teardown is idempotent, detachable, late-safe and resilient to errors', () => {
+  const order = [];
+  const errors = [];
+  const error = new Error('cleanup');
+  const sub = createSubscription(e => errors.push(e));
+  sub.add(() => { order.push(1); throw error; });
+  const detach = sub.add(() => order.push(2));
+  sub.add(() => order.push(3));
+  detach(); detach();
+  sub.unsubscribe(); sub.unsubscribe();
+  sub.add(() => order.push(4));
+  assert.deepEqual(order, [1, 3, 4]);
+  assert.deepEqual(errors, [error]);
+});
+
+test('closed parent prevents producer startup', () => {
+  const parent = createSubscription();
+  parent.unsubscribe();
+  const child = subscribe(() => { assert.fail('connected'); }, {}, parent);
+  assert.equal(child.closed(), true);
+});
+
+test('completed children detach from parent and active children cancel', () => {
+  const parent = createSubscription();
+  let links = 0;
+  const tracked = { ...parent, add: teardown => { links++; const detach = parent.add(teardown); return () => { links--; detach(); }; } };
+  for (let i = 0; i < 100; i++) subscribe(of(i), {}, tracked);
+  assert.equal(links, 0);
+  let cleaned = 0;
+  const active = subscribe(() => () => { cleaned++; }, {}, tracked);
+  assert.equal(links, 1);
+  parent.unsubscribe();
+  assert.equal(active.closed(), true);
+  assert.equal(cleaned, 1);
+  assert.equal(links, 0);
+});
+
+test('unsubscribe cancels scheduled work without complete', async () => {
+  const values = [];
+  let cleaned = 0;
+  const source = s => { const id = setTimeout(() => { s.next(1); s.complete(); }, 5); return () => { clearTimeout(id); cleaned++; }; };
+  const sub = subscribe(source, { next: n => values.push(n), complete: () => values.push('complete') });
+  sub.unsubscribe();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual(values, []);
+  assert.equal(cleaned, 1);
+});
+
+test('take closes upstream before reentrant last-value delivery', () => {
+  let emitter;
+  const seen = [];
+  const result = take(1)(map(n => { seen.push(n); return n; })(s => { emitter = s; }));
+  const values = [];
+  const sub = subscribe(result, { next: n => { values.push(n); emitter.next(2); }, complete: () => values.push('complete') });
+  emitter.next(1);
+  assert.deepEqual(seen, [1]);
+  assert.deepEqual(values, [1, 'complete']);
+  assert.equal(sub.closed(), true);
+});
+
+test('terminal delivery closes the logical connection before reentrancy', () => {
+  const values = [];
+  let s;
+  s = createSubscriber({ next: n => values.push(n), complete: () => { assert.equal(s.closed(), true); s.next(2); s.complete(); values.push('complete'); } });
+  s.next(1); s.complete();
+  assert.deepEqual(values, [1, 'complete']);
+});
+
+test('map index resets independently on each subscription', () => {
+  const result = map((n, index) => n + index)(of(10, 10));
+  assert.deepEqual(collect(result).signals, [10, 11, 'complete']);
+  assert.deepEqual(collect(result).signals, [10, 11, 'complete']);
+});

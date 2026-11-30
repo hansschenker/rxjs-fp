@@ -1,0 +1,57 @@
+# M01 — Functional Observable Core
+
+## Intuition
+
+An Observable is a description of a dataflow. An operator rewires that description; a subscription executes it. Values and terminal signals travel downstream, cancellation travels upstream. Time belongs to the producer and, in later milestones, schedulers. A function can emit synchronously or asynchronously; no scheduler is implied by the Observable type.
+
+## Specification
+
+```ts
+type Observable<T> = (subscriber: Subscriber<T>) => Teardown;
+type Operator<A, B> = (source: Observable<A>) => Observable<B>;
+type Subscriber<T> = Observer<T> & Subscription;
+```
+
+Use the standalone subscribe(source, observer) entry point. The callable Observable represents producer initialization, so invoking it directly with an unguarded subscriber bypasses the managed execution contract. createObservable is an identity constructor that supplies a contextual type; it does not execute the producer.
+
+| Component | Rule |
+| --- | --- |
+| Observer | next(value), error(error), complete(); callbacks may be omitted at the subscribe boundary |
+| Subscription | close once, execute each registered finalizer once unless detached |
+| Subscriber | forward zero or more next signals; at most one terminal signal; ignore signals after closure |
+| Operator | construct a new producer without executing either source |
+| Connection | register parent cancellation before any source execution |
+| Teardown | run immediately when registered after physical closure; clean up even if another finalizer throws |
+| Sharing | no implicit sharing by the reference sources; arbitrary user producers may share external state |
+
+Subscription lifecycle: active -> completed, failed, or cancelled. Only active subscriptions deliver values. During terminal delivery the subscriber is logically closed before invoking the observer; the physical teardown follows in finally. Cancellation alone does not send complete. A child observes parent closure, and completed children detach their cancellation registration. Cooperative synchronous producers must check closed() between emissions. Arbitrary blocking producer code cannot be interrupted by JavaScript from outside.
+
+Each add(teardown) creates an independent registration and returns a detach function. Detaching before a cleanup cycle removes the registration without executing it; cleanup uses a snapshot, so detaching during cleanup does not cancel an already scheduled finalizer.
+
+Producer and projection exceptions are error signals while the connection is active. Exceptions from consumer handlers, teardown failures, missing error handlers, and producer exceptions thrown after closure go to the per-subscription ErrorReporter. By default the reporter rethrows on a microtask. A child inherits its parent's reporter unless overridden.
+
+## Reference functions
+
+of is cold and synchronous. map projects each value with a per-subscription index. take closes its upstream connection before delivering the final accepted value so reentrant producers cannot cause extra upstream projections. take(0) never connects; invalid counts throw at construction (only nonnegative safe integers are accepted). That validation is an intentional difference from the RxJS API. Binary composeOperators verifies adjacent operator types.
+
+```ts
+const program = composeOperators(
+  map((n: number) => n * 2),
+  take(2)
+);
+const result$ = program(of(1, 2, 3, 4, 5));
+subscribe(result$, { next: console.log, complete: () => console.log('Complete') });
+```
+
+## Verification
+
+M01 uses strict TypeScript 5.8.3 and Node.js 22's built-in test runner. Run npm install and npm test. The initial local verification passed 15 runtime tests and four negative compile-time checks in test/types.ts. Tests include lazy execution, repeated subscriptions, synchronous and asynchronous cancellation, terminal exclusivity, reentrancy, error isolation, detachable and late finalizers, closed parents and per-subscription index state.
+
+## Decisions and limitations
+
+- Functional API rather than compatibility with Observable.prototype, lift, or new Observable.
+- Private mutable closure state is necessary for resource management; public composition remains functional.
+- Native JS collections and errors are used; no class declarations, inheritance or runtime dependencies.
+- No package publication, automated CI, scheduler abstraction, subjects, full source interoperability, full variadic composition, or exhaustive RxJS parity yet.
+- The parent link is designed for cooperative cancellation; deep subscription chains and higher-order operators need further stress tests.
+- M02 expands typed composition; subsequent milestones broaden source, operator, concurrency and sharing policies.
