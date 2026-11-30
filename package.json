@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "A class-free, strongly typed functional reactive sequence library",
+  "description": "A functional reactive sequence library with pure operator policies and a class-free execution runtime",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

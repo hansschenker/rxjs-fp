@@ -210,3 +210,21 @@ compatibleSource.pipe(compat.map((s:string)=>s.length));
 subscribe(compatibleResult, s=>s);
 // @ts-expect-error: pure policy input is number, not string.
 interpreted.dispatch(nextNotification('wrong'));
+
+// Capability and explicit execution entry points.
+import { subscribeWithOptions, subscribeWithParent, subscribeWithSubscriber } from '../src/index.js';
+import type { Sink, Closable, ResourceOwner, StopSignal } from '../src/index.js';
+const deliveryOnly: Sink<number> = { next: n => n.toFixed(), error: e => { void e; }, complete: () => {} };
+const lifetimeOnly: Closable = numeric;
+const stopOnly: StopSignal = numeric;
+const ownershipOnly: ResourceOwner = numeric;
+subscribeWithSubscriber(source, numeric);
+subscribeWithParent(source, deliveryOnly, owned);
+subscribeWithOptions(source, deliveryOnly, { parent: owned, onUnhandledError: e => { void e; } });
+void [lifetimeOnly, stopOnly, ownershipOnly];
+// @ts-expect-error: a sink does not own cancellation or subscription state.
+subscribeWithSubscriber(source, deliveryOnly);
+// @ts-expect-error: prepared subscriber must match the source value type.
+subscribeWithSubscriber(of('word'), numeric);
+// @ts-expect-error: lifecycle inspection alone does not provide ownership.
+subscribeWithParent(source, deliveryOnly, lifetimeOnly);

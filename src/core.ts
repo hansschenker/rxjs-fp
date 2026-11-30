@@ -5,6 +5,7 @@ import { nextNotification, errorNotification, COMPLETE_NOTIFICATION } from './no
 import { mapStep, takeStep } from './behavior.js';
 import type { OperatorStep } from './behavior.js';
 import { createInterpreter } from './interpreter.js';
+import { createIdentityRegistry } from './internal/identity-registry.js';
 import { captureError, errorContext, reportUnhandledError } from './error-context.js';
 import { timeoutProvider } from './timeout-provider.js';
 import type { UnaryFunction } from './pipe.js';
@@ -14,28 +15,31 @@ export type Unsubscribable = Readonly<{
 }>;
 
 /** All teardown forms supported by RxJS 7.8.2. */
-export type TeardownLogic = Subscription | Unsubscribable | (() => void) | void;
+export type TeardownLogic = Unsubscribable | (() => void) | void;
 /** Compatibility alias for the original functional prototype. */
 export type Teardown = TeardownLogic;
 export type ErrorReporter = (error: unknown) => void;
 
-export type Observer<T> = Readonly<{
+/** Delivery, lifetime inspection, and resource ownership are distinct capabilities. */
+export type Sink<T> = Readonly<{
   next: (value: T) => void;
   error: (error: unknown) => void;
   complete: () => void;
 }>;
-
-export type Subscription = Unsubscribable & Readonly<{
-  closed: boolean;
-  add: (teardown: TeardownLogic) => void;
-  remove: (teardown: Exclude<TeardownLogic, void>) => void;
-  reportUnhandledError: ErrorReporter;
-}>;
-
-export type Subscriber<T> = Observer<T> & Subscription & Readonly<{
+export type Observer<T> = Sink<T>;
+export type Closable = Unsubscribable & Readonly<{ closed: boolean }>;
+export type StopSignal = Readonly<{
   /** @deprecated Internal lifecycle state retained from RxJS 7.8.2. */
   isStopped: boolean;
 }>;
+export type ResourceOwner = Readonly<{
+  add: (teardown: TeardownLogic) => void;
+  remove: (teardown: Exclude<TeardownLogic, void>) => void;
+}>;
+export type Subscription = Closable & ResourceOwner & Readonly<{
+  reportUnhandledError: ErrorReporter;
+}>;
+export type Subscriber<T> = Sink<T> & Subscription & StopSignal;
 export type Observable<T> = (subscriber: Subscriber<T>) => TeardownLogic;
 export type Operator<A, B> = UnaryFunction<Observable<A>, Observable<B>>;
 
@@ -80,31 +84,15 @@ const execFinalizer = (teardown: Exclude<TeardownLogic, void>): void => {
 };
 
 type Finalizer = Exclude<TeardownLogic, void>;
-// A versioned symbol replaces both weak registries. The private owner/brand check
-// keeps inherited, copied and unrelated metadata from changing ownership semantics.
-const subscriptionKey = Symbol.for('rxjs-fp.internal.subscription-state.v1');
-const brand = {};
+// Runtime-only ownership identity. No discoverable metadata on public handles.
 type SubscriptionState = {
-  brand: typeof brand;
-  owner: Subscription | undefined;
   closed: boolean;
   stopped: boolean;
   subscriber: boolean;
   parents: Subscription | Subscription[] | null;
 };
-type ManagedSubscription = Subscription & { [subscriptionKey]: SubscriptionState };
-
-const managedState = (value: unknown): SubscriptionState | undefined => {
-  if (!value || typeof value !== 'object') return undefined;
-  try {
-    // Inspect an own data field; do not execute an arbitrary symbol getter.
-    const state = Object.getOwnPropertyDescriptor(value, subscriptionKey)?.value as SubscriptionState | undefined;
-    return state?.brand === brand && state.owner === value ? state : undefined;
-  } catch {
-    // Exotic unsubscribable proxies remain ordinary finalizers.
-    return undefined;
-  }
-};
+const managed = createIdentityRegistry<SubscriptionState>();
+const managedState = (value: unknown): SubscriptionState | undefined => managed.lookup(value);
 
 /** Internal identity predicates used by the compatibility facade. */
 export const isManagedSubscription = (value: unknown): value is Subscription => managedState(value) !== undefined;
@@ -114,9 +102,9 @@ export const isManagedSubscriber = (value: unknown): value is Subscriber<never> 
 const createManagedSubscription = (
   initialTeardown: (() => void) | undefined,
   reportUnhandledError: ErrorReporter
-): ManagedSubscription => {
+): readonly [Subscription, SubscriptionState] => {
   const state: SubscriptionState = {
-    brand, owner: undefined, closed: false, stopped: false, subscriber: false, parents: null
+    closed: false, stopped: false, subscriber: false, parents: null
   };
   let finalizers: Finalizer[] | null = null;
   const unsubscribe = (): void => {
@@ -181,18 +169,17 @@ const createManagedSubscription = (
       }
     }
   };
-  const subscription = {
+  const subscription: Subscription = {
     get closed() { return state.closed; }, unsubscribe, add, remove, reportUnhandledError
-  } as ManagedSubscription;
-  Object.defineProperty(subscription, subscriptionKey, { value: state });
-  state.owner = subscription;
-  return subscription;
+  };
+  managed.register(subscription, state);
+  return [subscription, state];
 };
 
 export const createSubscription = (
   initialTeardown?: () => void,
   onUnhandledError?: ErrorReporter
-): Subscription => createManagedSubscription(initialTeardown, scheduleReporter(onUnhandledError));
+): Subscription => createManagedSubscription(initialTeardown, scheduleReporter(onUnhandledError))[0];
 
 /** Functional equivalent of RxJS 7.8.2 Subscription.EMPTY. */
 export const EMPTY_SUBSCRIPTION = createSubscription();
@@ -208,8 +195,7 @@ const createProtocolSubscriber = <T>(
   parent?: Subscription,
   onFinalize?: () => void
 ): Subscriber<T> => {
-  const subscription = createManagedSubscription(undefined, report);
-  const state = subscription[subscriptionKey];
+  const [subscription, state] = createManagedSubscription(undefined, report);
   state.subscriber = true;
   const dispose = subscription.unsubscribe;
   let destination: Observer<T> | undefined = observer;
@@ -230,7 +216,7 @@ const createProtocolSubscriber = <T>(
   // Preserve the managed record's identity; install all handlers before linking.
   const protocolRecord = Object.defineProperty(subscription, 'isStopped', {
     get: () => state.stopped, enumerable: true
-  }) as ManagedSubscription & Pick<Subscriber<T>, 'isStopped'>;
+  }) as Subscription & StopSignal;
   const subscriber: Subscriber<T> = Object.assign(protocolRecord, {
     unsubscribe,
     next: (value: T) => {
@@ -348,10 +334,31 @@ export const createObservable = <T>(producer: Observable<T>): Observable<T> => p
 
 type NextHandler<T> = (value: T) => void;
 
+/** Explicit connection to an existing protocol boundary; no identity-based dispatch. */
+export const subscribeWithSubscriber = <T>(
+  source: Observable<T>, subscriber: Subscriber<T>
+): Subscription => connect(source, subscriber);
+
+export type SubscribeOptions = Readonly<{
+  parent?: Subscription | undefined;
+  onUnhandledError?: ErrorReporter | undefined;
+}>;
+
+/** Always creates a fresh safe consumer with explicitly named ownership/reporting options. */
+export const subscribeWithOptions = <T>(
+  source: Observable<T>, observer: Partial<Observer<T>> | undefined, options: SubscribeOptions
+): Subscription => connect(source, createSafeSubscriber(observer ?? {}, options.parent, options.onUnhandledError, observer !== undefined));
+
+/** Explicit parent-owned subscription. */
+export const subscribeWithParent = <T>(
+  source: Observable<T>, observer: Partial<Observer<T>> | undefined, parent: Subscription
+): Subscription => subscribeWithOptions(source, observer, { parent });
+
+
 export function subscribe<T>(source: Observable<T>, observerOrNext?: Partial<Observer<T>> | NextHandler<T> | null): Subscription;
 /** @deprecated RxJS 7.8.2 positional callback overload. */
 export function subscribe<T>(source: Observable<T>, next?: NextHandler<T> | null, error?: ErrorReporter | null, complete?: (() => void) | null): Subscription;
-/** Functional prototype extension for parent ownership and test error reporting. */
+/** @deprecated Prototype positional extension. Prefer subscribeWithOptions or subscribeWithParent. */
 export function subscribe<T>(source: Observable<T>, observer: Partial<Observer<T>> | undefined, parent?: Subscription, onUnhandledError?: ErrorReporter): Subscription;
 export function subscribe<T>(
   source: Observable<T>,
@@ -365,10 +372,12 @@ export function subscribe<T>(
     const observer = objectObserver ? observerOrNext : {};
     const handler = completeOrReporter ?? undefined;
     // A prepared subscriber is already a protocol boundary; do not wrap it as a consumer.
-    const subscriber = !parent && !handler && isManagedSubscriber(observer)
-      ? observer as Subscriber<T>
-      : createSafeSubscriber(observer, parent, handler, objectObserver);
-    return connect(source, subscriber);
+    if (!parent && !handler && isManagedSubscriber(observer)) {
+      return subscribeWithSubscriber(source, observer as Subscriber<T>);
+    }
+    return subscribeWithOptions(source, objectObserver ? observer : undefined, {
+      parent, onUnhandledError: handler
+    });
   }
   const observer: Partial<Observer<T>> = {
     ...(typeof observerOrNext === 'function' ? { next: observerOrNext } : {}),
