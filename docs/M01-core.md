@@ -9,7 +9,7 @@ An Observable is a description of a dataflow. An operator rewires that descripti
 ## Specification
 
 ```ts
-type Observable<T> = (subscriber: Subscriber<T>) => Teardown;
+type Observable<T> = (subscriber: Subscriber<T>) => TeardownLogic;
 type Operator<A, B> = (source: Observable<A>) => Observable<B>;
 type Subscriber<T> = Observer<T> & Subscription;
 ```
@@ -31,6 +31,10 @@ Subscription lifecycle: active -> completed, failed, or cancelled. Only active s
 Each add(teardown) creates an independent registration and returns a detach function. Detaching before a cleanup cycle removes the registration without executing it; cleanup uses a snapshot, so detaching during cleanup does not cancel an already scheduled finalizer.
 
 Producer and projection exceptions are error signals while the connection is active. Exceptions from consumer handlers, teardown failures, missing error handlers, and producer exceptions thrown after closure go to the per-subscription ErrorReporter. By default the reporter rethrows on a microtask. A child inherits its parent's reporter unless overridden.
+
+## Teardown algebra (M01.1.2)
+
+All four RxJS 7.8.2 teardown forms are now supported: void, finalizer functions, unsubscribable objects, and Subscription objects. See [M01.1.2](M01.1.2-teardown-logic.md). Full managed-subscription ownership and aggregated errors remain open.
 
 ## Reference functions
 
