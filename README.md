@@ -41,13 +41,15 @@ npm install
 npm test
 ```
 
-The tests use Node's built-in test runner and strict TypeScript compile-time assertions. M01 includes reference implementations of of, map, take and binary composition to demonstrate the execution contract, not to claim the full RxJS API.
+The tests use Node's built-in test runner and strict TypeScript compile-time assertions. M01.1.2 adds eight teardown regression tests (23 total runtime tests). M01 includes reference implementations of of, map, take and binary composition to demonstrate the execution contract, not to claim the full RxJS API.
 
 See [M01 specification](docs/M01-core.md) and [contributors](CONTRIBUTORS.md).
 
 ## Roadmap
 
 - [x] M01 — Core prototype (7.8.2 parity backlog open)
+- [ ] M01.1 — Reactive protocol and subscription conformance
+  - [x] M01.1.2 — [Complete TeardownLogic](docs/M01.1.2-teardown-logic.md)
 - [ ] M02 — Typed variadic pipe() (no flow() or compose())
 - [ ] M03 — Sources
 - [ ] M04 — Value algebra

@@ -28,11 +28,22 @@ M01 is a working functional kernel, not yet proven 7.8.2-equivalent. The followi
 | --- | --- | --- |
 | take count | Rejects negative, fractional, NaN and infinite counts | Match tagged take implementation, including nonpositive counts completing without subscribing; test unusual counts and reentrancy |
 | take reentrancy | Unsubscribes upstream before final delivery | Preserve tagged behavior and ordering, including teardown timing |
-| Subscription | Function-valued closed, detachable add, function-only teardown | Preserve closed state, add/remove, initial teardown, unsubscribe objects, parent-child management, EMPTY and aggregated UnsubscriptionError behavior; functional helpers may remain internal |
+| Subscription | Function-valued closed, detachable add; all teardown forms supported after M01.1.2 | Preserve closed state, add/remove, initial teardown, unsubscribe objects, parent-child management, EMPTY and aggregated UnsubscriptionError behavior; functional helpers may remain internal |
 | Subscriber | Logical closure conflates stopped/closed; custom reporting | Preserve isStopped vs closed timing, stopped notification hooks, legacy error/context options and error reporting timing |
 | Observable | Callable producer; standalone subscribe | Preserve callback overloads, create, lift functionality, pipe, forEach and toPromise; document functional equivalents and adapters |
 | of | Basic synchronous values | Preserve deprecated scheduler arguments and tagged overloads |
 | Verification | Local contract tests | Add differential tests against exact RxJS 7.8.2; port relevant tagged tests |
+
+## M01.1 submilestones
+
+- [x] M01.1.2 — Complete TeardownLogic ([specification and verification](M01.1.2-teardown-logic.md))
+- [ ] M01.1.1 — Separate isStopped and closed
+- [ ] M01.1.3 — Subscription ownership, add/remove and parentage
+- [ ] M01.1.4 — Aggregated UnsubscriptionError
+- [ ] M01.1.5 — Separate consumer and operator error handling
+- [ ] M01.1.6 — Deprecated configuration behavior
+- [ ] M01.1.7 — take execution order and count semantics
+- [ ] M01.1.8 — Differential verification against RxJS 7.8.2
 
 ## M02 — Typed composition
 

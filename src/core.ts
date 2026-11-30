@@ -1,4 +1,11 @@
-export type Teardown = void | (() => void);
+export type Unsubscribable = Readonly<{
+  unsubscribe: () => void;
+}>;
+
+/** All teardown forms supported by RxJS 7.8.2. */
+export type TeardownLogic = Subscription | Unsubscribable | (() => void) | void;
+/** Compatibility alias for the original functional prototype. */
+export type Teardown = TeardownLogic;
 export type ErrorReporter = (error: unknown) => void;
 
 export type Observer<T> = Readonly<{
@@ -7,15 +14,14 @@ export type Observer<T> = Readonly<{
   complete: () => void;
 }>;
 
-export type Subscription = Readonly<{
+export type Subscription = Unsubscribable & Readonly<{
   closed: () => boolean;
-  unsubscribe: () => void;
-  add: (teardown: Teardown) => () => void;
+  add: (teardown: TeardownLogic) => () => void;
   reportUnhandledError: ErrorReporter;
 }>;
 
 export type Subscriber<T> = Observer<T> & Subscription;
-export type Observable<T> = (subscriber: Subscriber<T>) => Teardown;
+export type Observable<T> = (subscriber: Subscriber<T>) => TeardownLogic;
 export type Operator<A, B> = (source: Observable<A>) => Observable<B>;
 
 export const defaultErrorReporter: ErrorReporter = error => {
@@ -24,6 +30,12 @@ export const defaultErrorReporter: ErrorReporter = error => {
 
 const safely = (action: () => void, report: ErrorReporter): void => {
   try { action(); } catch (error) { report(error); }
+};
+
+/** Invoke object methods on their receiver, not as detached functions. */
+const execFinalizer = (teardown: Exclude<TeardownLogic, void>): void => {
+  if (typeof teardown === 'function') teardown();
+  else teardown.unsubscribe();
 };
 
 /** Each add registers one finalizer; the returned function detaches it. */
@@ -43,13 +55,13 @@ export const createSubscription = (
     finalizers.clear();
     for (const finalize of pending) safely(finalize, reportUnhandledError);
   };
-  const add = (teardown: Teardown): (() => void) => {
+  const add = (teardown: TeardownLogic): (() => void) => {
     if (!teardown) return () => {};
     if (closed) {
-      safely(teardown, reportUnhandledError);
+      safely(() => execFinalizer(teardown), reportUnhandledError);
       return () => {};
     }
-    const finalize = () => teardown();
+    const finalize = () => execFinalizer(teardown);
     finalizers.add(finalize);
     return () => { finalizers.delete(finalize); };
   };
