@@ -27,7 +27,10 @@ export type Subscription = Unsubscribable & Readonly<{
   reportUnhandledError: ErrorReporter;
 }>;
 
-export type Subscriber<T> = Observer<T> & Subscription;
+export type Subscriber<T> = Observer<T> & Subscription & Readonly<{
+  /** @deprecated Internal lifecycle state retained from RxJS 7.8.2. */
+  isStopped: () => boolean;
+}>;
 export type Observable<T> = (subscriber: Subscriber<T>) => TeardownLogic;
 export type Operator<A, B> = (source: Observable<A>) => Observable<B>;
 
@@ -171,8 +174,8 @@ const createProtocolSubscriber = <T>(
   const dispose = subscription.unsubscribe;
   let destination: Observer<T> | undefined = observer;
   let stopped = false;
-  // M01.1.1 will expose physical closure separately from signal stopping.
-  const closed = () => stopped || isPhysicallyClosed();
+  // Stopping signal delivery and closing owned resources are distinct transitions.
+  const isStopped = () => stopped;
   const unsubscribe = (): void => {
     if (isPhysicallyClosed()) return;
     stopped = true;
@@ -188,21 +191,21 @@ const createProtocolSubscriber = <T>(
   };
   // Preserve the managed record's identity; install all handlers before linking.
   const subscriber: Subscriber<T> = Object.assign(subscription, {
-    closed, unsubscribe,
+    isStopped, unsubscribe,
     next: (value: T) => {
-      if (closed()) {
+      if (isStopped()) {
         const notification = { kind: 'N' as const, value, error: undefined };
         handleStoppedNotification(notification, subscriber);
       } else destination?.next(value);
     },
     error: (error: unknown) => {
-      if (closed()) {
+      if (isStopped()) {
         const notification = { kind: 'E' as const, value: undefined, error };
         handleStoppedNotification(notification, subscriber);
       } else terminate(() => destination?.error(error));
     },
     complete: () => {
-      if (closed()) handleStoppedNotification(completeNotification, subscriber);
+      if (isStopped()) handleStoppedNotification(completeNotification, subscriber);
       else terminate(() => destination?.complete());
     }
   });
@@ -278,7 +281,7 @@ export function createOperatorSubscriber<T, R>(
 // An already prepared subscriber lets operators cancel synchronous sources.
 const connect = <T>(source: Observable<T>, subscriber: Subscriber<T>): Subscription => {
   errorContext(() => {
-    if (subscriber.closed()) return;
+    // RxJS 7.8.2 runs the initializer even for a stopped or closed prepared subscriber.
     let teardown: TeardownLogic;
     try { teardown = source(subscriber); }
     catch (error) {

@@ -89,10 +89,17 @@ test('teardown is idempotent, detachable, late-safe and resilient to errors', ()
   assert.deepEqual(errors, []);
 });
 
-test('closed parent prevents producer startup', () => {
+test('closed parent immediately closes child; initializer still runs and tears down', () => {
+  const trace = [];
   const parent = createSubscription();
   parent.unsubscribe();
-  const child = subscribe(() => { assert.fail('connected'); }, {}, parent);
+  const child = subscribe(s => {
+    trace.push(['connected', s.closed(), s.isStopped()]);
+    s.next(1);
+    s.complete();
+    return () => trace.push('cleanup');
+  }, { next: n => trace.push(n), complete: () => trace.push('complete') }, parent);
+  assert.deepEqual(trace, [['connected', true, true], 'cleanup']);
   assert.equal(child.closed(), true);
 });
 
@@ -138,12 +145,16 @@ test('take suppresses reentrant extra values but preserves upstream projection o
   assert.equal(sub.closed(), true);
 });
 
-test('terminal delivery closes the logical connection before reentrancy', () => {
+test('terminal delivery stops signals before physical closure and rejects reentrancy', () => {
   const values = [];
   let s;
-  s = createSubscriber({ next: n => values.push(n), complete: () => { assert.equal(s.closed(), true); s.next(2); s.complete(); values.push('complete'); } });
+  s = createSubscriber({ next: n => values.push(n), complete: () => {
+    values.push(['terminal', s.isStopped(), s.closed()]);
+    s.next(2); s.complete(); values.push('complete');
+  } });
   s.next(1); s.complete();
-  assert.deepEqual(values, [1, 'complete']);
+  assert.deepEqual(values, [1, ['terminal', true, false], 'complete']);
+  assert.equal(s.closed(), true);
 });
 
 test('map index resets independently on each subscription', () => {

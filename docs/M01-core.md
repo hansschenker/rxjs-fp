@@ -11,7 +11,9 @@ An Observable is a description of a dataflow. An operator rewires that descripti
 ```ts
 type Observable<T> = (subscriber: Subscriber<T>) => TeardownLogic;
 type Operator<A, B> = (source: Observable<A>) => Observable<B>;
-type Subscriber<T> = Observer<T> & Subscription;
+type Subscriber<T> = Observer<T> & Subscription & Readonly<{
+  isStopped: () => boolean;
+}>;
 ```
 
 Use the standalone subscribe(source, observer) entry point. The callable Observable represents producer initialization, so invoking it directly with an unguarded subscriber bypasses the managed execution contract. createObservable is an identity constructor that supplies a contextual type; it does not execute the producer.
@@ -20,13 +22,13 @@ Use the standalone subscribe(source, observer) entry point. The callable Observa
 | --- | --- |
 | Observer | next(value), error(error), complete(); callbacks may be omitted at the subscribe boundary |
 | Subscription | close once, execute each registered finalizer once unless detached |
-| Subscriber | forward zero or more next signals; at most one terminal signal; ignore signals after closure |
+| Subscriber | forward zero or more next signals; at most one terminal signal; suppress signals once stopped |
 | Operator | construct a new producer without executing either source |
 | Connection | register parent cancellation before any source execution |
 | Teardown | run immediately when registered after physical closure; clean up even if another finalizer throws |
 | Sharing | no implicit sharing by the reference sources; arbitrary user producers may share external state |
 
-Subscription lifecycle: active -> completed, failed, or cancelled. Only active subscriptions deliver values. During terminal delivery the subscriber is logically closed before invoking the observer; the physical teardown follows in finally. Cancellation alone does not send complete. A managed child belongs to its registered parents and detaches from all of them when it closes. Removing an ownership link does not cancel the child. Cooperative synchronous producers must check closed() between emissions. Arbitrary blocking producer code cannot be interrupted by JavaScript from outside.
+Subscription lifecycle: active -> completed, failed, or cancelled. Only active subscriptions deliver values. Since [M01.1.1](M01.1.1-subscriber-lifecycle.md), isStopped() becomes true before terminal delivery, while closed() remains false until unsubscription begins. Physical teardown follows in finally unless explicitly initiated earlier. Stopped notifications are suppressed or reported through config.onStoppedNotification. Cancellation alone does not send complete. A managed child belongs to its registered parents and detaches from all of them when it closes. Removing an ownership link does not cancel the child. Cooperative synchronous producers must check closed() between emissions. The source initializer itself is invoked even when a prepared subscriber is already stopped or closed, as in 7.8.2; late finalizers are executed immediately when physically closed. Arbitrary blocking producer code cannot be interrupted by JavaScript from outside.
 
 Since M01.1.3, add(teardown) returns void and remove(teardown) removes the first matching registration. Managed children are deduplicated per parent; ordinary functions and unsubscribables retain multiplicity. Initial teardown runs before the registered finalizer list is detached; removal after that list has been detached does not affect the active cleanup pass. See [subscription ownership](M01.1.3-subscription-ownership.md).
 
